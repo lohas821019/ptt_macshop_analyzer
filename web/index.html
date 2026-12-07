@@ -6,7 +6,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>PTT MacShop iPhone 價格與成交行情分析儀表板</title>
+  <title>PTT MacShop Apple 行情分析儀表板 (iPhone / iPad mini / iPad Pro)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230284c7'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='white'%3E%E2%97%8E%3C/text%3E%3C/svg%3E">
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Chart.js CDN -->
@@ -31,126 +32,186 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=2.3">
+  <link rel="stylesheet" href="styles.css?v=2.4">
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white">
+<body class="bg-[#0b0d11] text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white">
 
-  <!-- Top Navbar -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
-          <i data-lucide="smartphone" class="w-5 h-5 text-white"></i>
+  <div class="app-shell min-h-screen flex">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop fixed inset-0 z-40 bg-black/70 backdrop-blur-sm hidden lg:hidden" aria-hidden="true"></div>
+
+    <!-- Left Sidebar Navigation Rail -->
+    <aside id="sidebar-rail" class="sidebar-rail fixed inset-y-0 left-0 z-50 w-72 shrink-0 flex flex-col -translate-x-full lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen transition-transform duration-200 ease-out" aria-label="主導覽列">
+      <!-- Brand Mark -->
+      <div class="sidebar-brand px-4 py-4 flex items-center justify-between gap-3 border-b border-white/[0.07]">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-[#1c212b] border border-white/10 flex items-center justify-center shrink-0 shadow-inner">
+            <i data-lucide="radio" class="w-4 h-4 text-sky-400"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h1 class="text-sm font-bold text-slate-100 tracking-tight truncate">PTT MacShop</h1>
+              <span class="text-[9px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-400 border border-white/[0.08]">MK.II</span>
+            </div>
+            <p class="text-[11px] text-slate-400 truncate">Apple 二手行情雷達</p>
+          </div>
         </div>
+        <button id="sidebar-close-btn" type="button" aria-label="關閉導覽選單" class="id-icon-btn lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Sidebar Navigation -->
+      <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="頻道與功能選單">
+        <!-- Special Compare Section -->
         <div>
-          <h1 class="text-lg font-bold bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-            PTT MacShop iPhone 行情雷達
-          </h1>
-          <p class="text-xs text-slate-400">近 2 年二手市場掛售與成交行情分析 (iPhone 13 ~ 18)</p>
+          <div class="sidebar-section-label px-2.5 mb-2">專題分析 · SPECIAL</div>
+          <button id="tab-mini-compare" type="button" onclick="switchCategory('mini_compare')" data-category="mini_compare" data-tone="amber" class="category-tab sidebar-nav-item w-full">
+            <span class="nav-led" aria-hidden="true"></span>
+            <i data-lucide="scale" class="w-4 h-4 shrink-0 nav-icon text-amber-400"></i>
+            <span class="nav-label flex-1 text-left leading-snug">iPad mini 歷代成交與價差比較</span>
+            <span class="nav-pill nav-pill--amber shrink-0">特設比價</span>
+          </button>
         </div>
-      </div>
-      <div class="flex items-center space-x-2 sm:space-x-3">
-        <span id="update-badge" class="hidden sm:inline-flex items-center text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
-          <i data-lucide="clock" class="w-3.5 h-3.5 mr-1 text-sky-400"></i>
-          <span id="updated-at">載入中...</span>
-        </span>
-        <button id="btn-update-recent" onclick="updateRecentData(3)" title="抓取 PTT MacShop 板近 3 天最新貼文並自動重新統計" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 hover:text-emerald-200 transition shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
-          <i id="btn-update-recent-icon" data-lucide="refresh-cw" class="w-3.5 h-3.5 mr-1.5 text-emerald-400"></i>
-          <span id="btn-update-recent-text">更新近 3 天資料</span>
-        </button>
-        <button onclick="exportCSV()" class="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
-          <i data-lucide="download" class="w-3.5 h-3.5 mr-1.5 text-sky-400"></i> 匯出 CSV
-        </button>
-      </div>
-    </div>
-  </header>
 
-  <!-- Category Tab Switcher Bar -->
-  <div class="border-b border-slate-800 bg-slate-900/50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <nav class="flex space-x-3 overflow-x-auto">
-        <button id="tab-mini-compare" onclick="switchCategory('mini_compare')" class="category-tab py-3.5 px-4 text-sm font-semibold border-b-2 border-transparent text-amber-400 hover:text-amber-200 flex items-center transition whitespace-nowrap">
-          <i data-lucide="scale" class="w-4 h-4 mr-2 text-amber-400"></i>
-          iPad mini 歷代成交與價差比較
-          <span class="ml-2 px-2 py-0.5 text-[11px] rounded-full bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">特設比價</span>
-        </button>
-        <button id="tab-iphone" onclick="switchCategory('iphone')" class="category-tab py-3.5 px-4 text-sm font-semibold border-b-2 border-sky-500 text-sky-400 flex items-center transition whitespace-nowrap">
-          <i data-lucide="smartphone" class="w-4 h-4 mr-2"></i>
-          iPhone 系列 (13 ~ 18)
-          <span id="tab-iphone-count" class="ml-2 px-2 py-0.5 text-[11px] rounded-full bg-sky-500/20 text-sky-300">--</span>
-        </button>
-        <button id="tab-ipad" onclick="switchCategory('ipad_mini')" class="category-tab py-3.5 px-4 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center transition whitespace-nowrap">
-          <i data-lucide="tablet" class="w-4 h-4 mr-2"></i>
-          iPad mini 系列 (mini 4 ~ 8)
-          <span id="tab-ipad-count" class="ml-2 px-2 py-0.5 text-[11px] rounded-full bg-slate-800 text-slate-400">--</span>
-        </button>
-        <button id="tab-ipad-pro" onclick="switchCategory('ipad_pro')" class="category-tab py-3.5 px-4 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center transition whitespace-nowrap">
-          <i data-lucide="tablet" class="w-4 h-4 mr-2"></i>
-          iPad Pro 系列
-          <span id="tab-ipad-pro-count" class="ml-2 px-2 py-0.5 text-[11px] rounded-full bg-slate-800 text-slate-400">--</span>
-        </button>
+        <!-- Primary Device Series -->
+        <div>
+          <div class="sidebar-section-label px-2.5 mb-2">裝置系列 · CHANNELS</div>
+          <div class="space-y-1">
+            <button id="tab-iphone" type="button" onclick="switchCategory('iphone')" data-category="iphone" data-tone="sky" aria-current="page" class="category-tab sidebar-nav-item is-active w-full">
+              <span class="nav-led" aria-hidden="true"></span>
+              <i data-lucide="smartphone" class="w-4 h-4 shrink-0 nav-icon"></i>
+              <span class="nav-label flex-1 text-left">iPhone 系列 (13 ~ 18)</span>
+              <span id="tab-iphone-count" class="nav-count tabular-nums shrink-0">--</span>
+            </button>
+
+            <button id="tab-ipad" type="button" onclick="switchCategory('ipad_mini')" data-category="ipad_mini" data-tone="sky" class="category-tab sidebar-nav-item w-full">
+              <span class="nav-led" aria-hidden="true"></span>
+              <i data-lucide="tablet" class="w-4 h-4 shrink-0 nav-icon"></i>
+              <span class="nav-label flex-1 text-left">iPad mini 系列 (mini 4 ~ 8)</span>
+              <span id="tab-ipad-count" class="nav-count tabular-nums shrink-0">--</span>
+            </button>
+
+            <button id="tab-ipad-pro" type="button" onclick="switchCategory('ipad_pro')" data-category="ipad_pro" data-tone="sky" class="category-tab sidebar-nav-item w-full">
+              <span class="nav-led" aria-hidden="true"></span>
+              <i data-lucide="tablet" class="w-4 h-4 shrink-0 nav-icon"></i>
+              <span class="nav-label flex-1 text-left">iPad Pro 系列</span>
+              <span id="tab-ipad-pro-count" class="nav-count tabular-nums shrink-0">--</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Personal Watchlist -->
+        <div>
+          <div class="sidebar-section-label px-2.5 mb-2">個人追蹤 · WATCHLIST</div>
+          <button id="tab-favorites" type="button" onclick="switchCategory('favorites')" data-category="favorites" data-tone="rose" class="category-tab sidebar-nav-item w-full">
+            <span class="nav-led" aria-hidden="true"></span>
+            <i data-lucide="bookmark" class="w-4 h-4 shrink-0 nav-icon text-rose-400"></i>
+            <span class="nav-label flex-1 text-left">我的蒐藏</span>
+            <span id="tab-favorites-count" class="nav-count tabular-nums shrink-0">0</span>
+          </button>
+        </div>
       </nav>
-    </div>
-  </div>
 
-  <!-- Time Range Control Bar -->
-  <div class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur sticky top-16 z-40">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="text-xs font-semibold text-slate-300 flex items-center mr-1">
-          <i data-lucide="calendar-range" class="w-4 h-4 mr-1.5 text-purple-400"></i>
-          時間範圍：
-        </span>
-        <div class="flex flex-wrap items-center gap-1.5" id="date-preset-buttons">
-          <button type="button" onclick="setDatePreset('all')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-semibold bg-purple-600 text-white transition shadow-sm active:scale-95" data-preset="all">全部 (近2年)</button>
-          <button type="button" onclick="setDatePreset('1y')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="1y">近 1 年</button>
-          <button type="button" onclick="setDatePreset('6m')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="6m">近半年</button>
-          <button type="button" onclick="setDatePreset('90d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="90d">近 90 天</button>
-          <button type="button" onclick="setDatePreset('30d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="30d">近 30 天</button>
-          <button type="button" onclick="setDatePreset('3d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="3d">近 3 天</button>
+      <!-- Sidebar Telemetry Footer -->
+      <div class="sidebar-footer px-4 py-3.5 border-t border-white/[0.07] text-[11px] text-slate-400 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"></span>
+          <span class="font-medium text-slate-300">近 2 年市場掛售與成交</span>
+        </div>
+        <div class="font-mono text-[10px] tracking-wider text-slate-500 uppercase">SOURCE // PTT MACSHOP</div>
+      </div>
+    </aside>
+
+    <!-- Right Workspace Column -->
+    <div class="workspace-column flex-1 min-w-0 flex flex-col min-h-screen">
+      <!-- Compact Top Utility Bar -->
+      <header class="id-topbar sticky top-0 z-30 border-b border-white/[0.08] bg-[#101319]/90 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="sidebar-toggle-btn" type="button" aria-label="開啟導覽選單" aria-controls="sidebar-rail" aria-expanded="false" class="id-icon-btn lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0">
+              <i data-lucide="menu" class="w-4 h-4"></i>
+            </button>
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="hidden sm:inline-block text-[10px] font-mono uppercase tracking-widest text-slate-500">VIEW //</span>
+              <h2 id="active-view-label" class="text-sm font-semibold text-slate-100 truncate">iPhone 系列 (13 ~ 18)</h2>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-2 shrink-0">
+            <span id="update-badge" class="hidden sm:inline-flex items-center text-[11px] font-mono px-2.5 py-1 rounded-md bg-[#161a22] text-slate-400 border border-white/[0.08] tabular-nums">
+              <i data-lucide="clock" class="w-3.5 h-3.5 mr-1.5 text-sky-400"></i>
+              <span id="updated-at">載入中...</span>
+            </span>
+            <button id="btn-update-recent" onclick="updateRecentData(3)" title="抓取 PTT MacShop 板近 3 天最新貼文，並同步回查近 30 天未售出貼文的最新留言/編輯狀態" class="id-btn id-btn--emerald inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 hover:text-emerald-200 transition shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+              <i id="btn-update-recent-icon" data-lucide="refresh-cw" class="w-3.5 h-3.5 mr-1.5 text-emerald-400"></i>
+              <span id="btn-update-recent-text">更新近 3 天資料</span>
+            </button>
+            <button onclick="exportCSV()" class="id-btn inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg bg-[#191e28] hover:bg-[#222836] border border-white/[0.1] text-slate-200 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5 mr-1.5 text-sky-400"></i> 匯出 CSV
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Time Range Control Bar -->
+      <div class="id-controlbar border-b border-white/[0.07] bg-[#12161e]/85 backdrop-blur sticky top-14 z-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-slate-400 flex items-center mr-1">
+              <i data-lucide="calendar-range" class="w-3.5 h-3.5 mr-1.5 text-purple-400"></i>
+              時間範圍
+            </span>
+            <div class="flex flex-wrap items-center gap-1.5" id="date-preset-buttons">
+              <button type="button" onclick="setDatePreset('all')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-semibold bg-purple-600 text-white transition shadow-sm active:scale-95" data-preset="all">全部 (近2年)</button>
+              <button type="button" onclick="setDatePreset('1y')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="1y">近 1 年</button>
+              <button type="button" onclick="setDatePreset('6m')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="6m">近半年</button>
+              <button type="button" onclick="setDatePreset('90d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="90d">近 90 天</button>
+              <button type="button" onclick="setDatePreset('30d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="30d">近 30 天</button>
+              <button type="button" onclick="setDatePreset('3d')" class="date-preset-btn cursor-pointer px-2.5 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition active:scale-95" data-preset="3d">近 3 天</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="id-well flex items-center bg-[#0b0d12] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-slate-200 shadow-inner">
+              <span class="text-slate-400 text-[11px] mr-1.5">自訂區間</span>
+              <input type="date" id="date-start" onchange="onCustomDateChange()" class="bg-transparent text-xs text-slate-100 focus:outline-none cursor-pointer font-mono tabular-nums">
+              <span class="text-slate-500 mx-1.5">～</span>
+              <input type="date" id="date-end" onchange="onCustomDateChange()" class="bg-transparent text-xs text-slate-100 focus:outline-none cursor-pointer font-mono tabular-nums">
+            </div>
+            <button type="button" onclick="setDatePreset('all')" title="重設為全部時間" class="id-btn cursor-pointer px-2.5 py-1 rounded-lg bg-[#191e28] hover:bg-[#222836] text-slate-300 hover:text-white border border-white/[0.1] transition text-xs flex items-center gap-1 active:scale-95">
+              <i data-lucide="rotate-ccw" class="w-3 h-3 text-purple-400"></i> 全部
+            </button>
+          </div>
         </div>
       </div>
-      <div class="flex items-center gap-2">
-        <div class="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 shadow-inner">
-          <span class="text-slate-400 text-[11px] mr-1.5">自訂區間</span>
-          <input type="date" id="date-start" onchange="onCustomDateChange()" class="bg-transparent text-xs text-slate-100 focus:outline-none cursor-pointer font-mono">
-          <span class="text-slate-500 mx-1.5">～</span>
-          <input type="date" id="date-end" onchange="onCustomDateChange()" class="bg-transparent text-xs text-slate-100 focus:outline-none cursor-pointer font-mono">
-        </div>
-        <button type="button" onclick="setDatePreset('all')" title="重設為全部時間" class="cursor-pointer px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition text-xs flex items-center gap-1 active:scale-95">
-          <i data-lucide="rotate-ccw" class="w-3 h-3 text-purple-400"></i> 全部
-        </button>
-      </div>
-    </div>
-  </div>
 
-  <!-- Main Container -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <!-- Main Container -->
+      <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     <!-- Standard Category View (iPhone, iPad mini standard, iPad Pro) -->
     <div id="standard-category-view" class="space-y-8">
 
     <!-- KPI Cards Grid -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
+      <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
         <div class="flex justify-between items-start">
           <div>
-            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">總監測文章數</p>
-            <h3 id="kpi-total" class="text-3xl font-bold text-white mt-1">--</h3>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">總收錄貼文 / 納入行情</p>
+            <h3 id="kpi-total" class="text-3xl font-bold text-white mt-1 tabular-nums">--</h3>
           </div>
           <div class="p-2.5 rounded-xl bg-sky-500/10 text-sky-400">
             <i data-lucide="file-text" class="w-5 h-5"></i>
           </div>
         </div>
-        <p class="mt-3 text-xs text-slate-400">PTT MacShop 販售貼文</p>
+        <p id="kpi-eligible-note" class="mt-3 text-xs text-slate-400">有效納入行情 -- 篇 · 排除無價/複核 -- 篇</p>
       </div>
 
-      <div class="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
+      <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
         <div class="flex justify-between items-start">
           <div>
-            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">已售出 (成交篇數)</p>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">已售出 (有效成交筆數)</p>
             <div class="flex items-baseline space-x-2 mt-1">
-              <h3 id="kpi-sold" class="text-3xl font-bold text-emerald-400">--</h3>
+              <h3 id="kpi-sold" class="text-3xl font-bold text-emerald-400 tabular-nums">--</h3>
               <span id="kpi-sold-ratio" class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-medium">--%</span>
             </div>
           </div>
@@ -158,15 +219,15 @@
             <i data-lucide="check-circle-2" class="w-5 h-5"></i>
           </div>
         </div>
-        <p class="mt-3 text-xs text-slate-400">已標註售出之有效成交案件</p>
+        <p id="kpi-sold-subtext" class="mt-3 text-xs text-slate-400">占納入行情有效樣本之成交比例</p>
       </div>
 
-      <div class="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
+      <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
         <div class="flex justify-between items-start">
           <div>
             <p class="text-xs font-medium uppercase tracking-wider text-slate-400">販售中 (待售) / 暫售</p>
             <div class="flex items-baseline space-x-2 mt-1">
-              <h3 id="kpi-active" class="text-3xl font-bold text-sky-400">--</h3>
+              <h3 id="kpi-active" class="text-3xl font-bold text-sky-400 tabular-nums">--</h3>
               <span id="kpi-reserved" class="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-medium">-- 篇暫售</span>
             </div>
           </div>
@@ -174,17 +235,17 @@
             <i data-lucide="tag" class="w-5 h-5"></i>
           </div>
         </div>
-        <p class="mt-3 text-xs text-slate-400">排除暫售之有效掛售流通物件</p>
+        <p class="mt-3 text-xs text-slate-400">排除暫售與複核品項之有效掛售流通物件</p>
       </div>
 
-      <div class="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
+      <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm relative overflow-hidden">
         <div class="flex justify-between items-start">
           <div>
             <div class="flex items-center gap-2">
               <p class="text-xs font-medium uppercase tracking-wider text-slate-400">數據涵蓋時間區間</p>
               <span id="kpi-date-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-mono">全部</span>
             </div>
-            <h3 id="kpi-date-range" class="text-base font-semibold text-slate-200 mt-2">-- ~ --</h3>
+            <h3 id="kpi-date-range" class="text-base font-semibold text-slate-200 mt-2 font-mono">-- ~ --</h3>
           </div>
           <div class="p-2.5 rounded-xl bg-purple-500/10 text-purple-400">
             <i data-lucide="calendar" class="w-5 h-5"></i>
@@ -195,17 +256,18 @@
     </div>
 
     <!-- Valuation Calculator Panel -->
-    <div id="valuation-calculator-card" class="p-6 rounded-2xl bg-gradient-to-r from-slate-900/90 via-purple-950/25 to-slate-900/90 border border-purple-500/30 shadow-lg relative overflow-hidden">
+    <div id="valuation-calculator-card" class="id-panel p-6 rounded-xl bg-gradient-to-r from-slate-900/90 via-purple-950/25 to-slate-900/90 border border-purple-500/30 shadow-lg relative overflow-hidden">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
         <div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <h2 class="text-base font-semibold text-white flex items-center">
               <i data-lucide="calculator" class="w-4 h-4 mr-2 text-purple-400"></i>
               二手行情合理估價試算機
             </h2>
             <span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-semibold">智慧行情推算</span>
+            <span id="calc-sample-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">樣本數載入中</span>
           </div>
-          <p class="text-xs text-slate-400 mt-0.5">依據所選時間範圍的 PTT 實際成交紀錄，結合電池健康度與原廠保固狀態，即時推算買賣合理開價區間</p>
+          <p class="text-xs text-slate-400 mt-0.5">依據所選時間範圍的 PTT 有效成交紀錄，結合電池健康度與原廠保固狀態，即時推算買賣合理開價區間</p>
         </div>
         <div class="flex items-center gap-2">
           <button onclick="applyCalculatorToFilters()" class="text-xs px-3 py-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-600 text-white font-medium flex items-center gap-1.5 transition">
@@ -214,8 +276,14 @@
         </div>
       </div>
 
+      <!-- Low sample warning banner -->
+      <div id="calc-low-sample-banner" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+        <span id="calc-low-sample-text">此規格在所選期間內成交樣本較少，試算結果僅供參考。</span>
+      </div>
+
       <!-- Calculator Inputs Grid -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-950/60 border border-slate-800/80">
+      <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-950/60 border border-slate-800/80">
         <div>
           <label class="block text-xs text-slate-400 mb-1.5 font-medium">1. 機型選擇</label>
           <select id="calc-model" onchange="onCalcModelChange()" class="w-full bg-slate-900 text-xs border border-slate-700 text-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:border-purple-500">
@@ -230,16 +298,16 @@
         </div>
         <div>
           <div class="flex justify-between items-center mb-1.5">
-            <label class="text-xs text-slate-400 font-medium">3. 電池健康度</label>
+            <label class="text-xs text-slate-400 font-medium">3. 電池健康度 (參考微調)</label>
             <span id="calc-battery-val" class="text-xs font-bold text-sky-400">85%</span>
           </div>
           <div class="flex items-center gap-2">
             <input type="range" id="calc-battery" min="70" max="100" value="85" oninput="onCalcBatteryInput(this.value)" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-purple-500">
           </div>
-          <p id="calc-battery-hint" class="text-[10px] text-slate-500 mt-1">80%~89% 正常使用折舊</p>
+          <p id="calc-battery-hint" class="text-[10px] text-slate-500 mt-1">85%~89% 正常使用基準</p>
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1.5 font-medium">4. 原廠保固狀態</label>
+          <label class="block text-xs text-slate-400 mb-1.5 font-medium">4. 原廠保固狀態 (參考微調)</label>
           <select id="calc-warranty" onchange="calculateValuation()" class="w-full bg-slate-900 text-xs border border-slate-700 text-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:border-purple-500">
             <option value="EXPIRED" selected>已過保 / 無保固</option>
             <option value="WARRANTY">原廠保固中 (+3~12個月)</option>
@@ -259,12 +327,12 @@
               <i data-lucide="zap" class="w-3.5 h-3.5 mr-1.5 text-amber-400"></i>
               秒殺出清價 (急售)
             </span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 font-semibold">最低10筆均價</span>
+            <span id="calc-quick-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 font-semibold">低標均價</span>
           </div>
           <div class="mt-2 flex items-baseline gap-2">
-            <h4 id="calc-price-quick" class="text-2xl font-bold text-amber-400">NT$ --</h4>
+            <h4 id="calc-price-quick" class="text-2xl font-bold text-amber-400 tabular-nums">NT$ --</h4>
           </div>
-          <p id="calc-quick-note" class="text-[11px] text-slate-400 mt-1">選取區間最低 10 筆成交均價，通常 1~2 天內售出</p>
+          <p id="calc-quick-note" class="text-[11px] text-slate-400 mt-1">選取區間低標成交均價，通常較快售出</p>
         </div>
 
         <!-- Fair Market Price -->
@@ -274,13 +342,14 @@
               <i data-lucide="target" class="w-3.5 h-3.5 mr-1.5 text-purple-400"></i>
               市場行情價 (推薦開價)
             </span>
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-semibold">核心眾數</span>
+            <span id="calc-fair-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-semibold">中位數/眾數</span>
           </div>
-          <div class="mt-2 flex items-baseline gap-2">
-            <h4 id="calc-price-fair" class="text-2xl font-extrabold text-white">NT$ --</h4>
+          <div class="mt-2 flex flex-wrap items-baseline gap-2">
+            <h4 id="calc-price-fair" class="text-2xl font-extrabold text-white tabular-nums">NT$ --</h4>
             <span id="calc-price-range" class="text-xs text-purple-300/80 font-mono">-- ~ --</span>
           </div>
-          <p id="calc-adjustment-note" class="text-[11px] text-purple-300/80 mt-1">經電池與保固校正之成交眾數</p>
+          <p id="calc-adjustment-note" class="text-[11px] text-purple-300/80 mt-1">經電池與保固校正之成交基準</p>
+          <p id="calc-iqr-note" class="text-[10px] text-slate-400 mt-0.5 font-mono"></p>
         </div>
 
         <!-- Premium / Best Condition Price -->
@@ -293,7 +362,7 @@
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-300 font-semibold">品相完整</span>
           </div>
           <div class="mt-2 flex items-baseline gap-2">
-            <h4 id="calc-price-premium" class="text-2xl font-bold text-sky-400">NT$ --</h4>
+            <h4 id="calc-price-premium" class="text-2xl font-bold text-sky-400 tabular-nums">NT$ --</h4>
           </div>
           <p class="text-[11px] text-slate-400 mt-1">適合外觀無傷、盒裝完整、高電量之開價</p>
         </div>
@@ -306,7 +375,7 @@
     </div>
 
     <!-- Price Range Candlestick Chart (Full Width) -->
-    <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+    <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
         <div>
           <h2 class="text-base font-semibold text-white flex items-center">
@@ -317,7 +386,7 @@
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 mt-1.5">
             <span class="flex items-center">
               <span class="w-3 h-3 bg-emerald-500/80 border border-emerald-400 rounded-sm mr-1.5 inline-block"></span>
-              蠟燭實體：25% ~ 75% 集中成交區
+              蠟燭實體：25% ~ 75% 集中成交區 (IQR)
             </span>
             <span class="flex items-center">
               <span class="w-3 h-0.5 bg-emerald-400 mr-1.5 inline-block"></span>
@@ -330,6 +399,10 @@
             <span class="flex items-center">
               <span class="w-2.5 h-2.5 rounded-full bg-sky-400 border border-slate-900 mr-1.5 inline-block"></span>
               藍圓點：掛售中位數
+            </span>
+            <span class="flex items-center">
+              <span class="w-3 h-3 bg-amber-500/35 border border-dashed border-amber-400 rounded-sm mr-1.5 inline-block"></span>
+              虛線琥珀框：樣本偏少 (&lt;5筆)
             </span>
             <span class="text-slate-500 text-[11px]">(點擊蠟燭可直接篩選下方明細)</span>
           </div>
@@ -349,47 +422,58 @@
       </div>
       <div class="relative h-96 w-full">
         <canvas id="priceRangeChart"></canvas>
+        <div id="price-chart-empty" class="chart-empty-overlay hidden">
+          <span class="text-sm font-medium text-slate-300">所選時間區間內尚無有效成交行情數據</span>
+          <span class="text-xs text-slate-500 mt-1">請嘗試放寬上方時間範圍或切換系列篩選</span>
+        </div>
       </div>
     </div>
 
     <!-- 2-Column Grid: Trend Chart (Left) & Generation Price Gap Chart (Right) -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- Left: Monthly Price Trend -->
-      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
         <div>
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
               <h2 id="trend-chart-title" class="text-base font-semibold text-white flex items-center">
                 <i data-lucide="trending-up" class="w-4 h-4 mr-2 text-emerald-400"></i>
-                月度成交均價走勢 (折舊軌跡)
+                月度成交中位數走勢 (折舊軌跡)
               </h2>
-              <p id="trend-chart-sub" class="text-xs text-slate-400 mt-0.5">月度平均成交價 (NT$) 歷史走勢</p>
+              <p id="trend-chart-sub" class="text-xs text-slate-400 mt-0.5">月度成交價 (NT$) 歷史走勢（游標可檢視單月樣本數）</p>
             </div>
-            <div class="text-xs text-slate-400 flex items-center">
-              <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 mr-1.5"></span> 單位：NT$
+            <div class="flex items-center space-x-2">
+              <select id="trend-metric-filter" onchange="onTrendMetricChange()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500">
+                <option value="median" selected>月度中位數 (抗離群)</option>
+                <option value="avg">月度平均價</option>
+              </select>
             </div>
           </div>
           <div class="relative h-80 w-full">
             <canvas id="trendChart"></canvas>
+            <div id="trend-chart-empty" class="chart-empty-overlay hidden">
+              <span class="text-sm font-medium text-slate-300">所選時間區間內尚無足夠的歷史月度成交資料</span>
+              <span class="text-xs text-slate-500 mt-1">可切換為更長的時間範圍檢視折舊軌跡</span>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Right: Generation Price Gap Comparison Chart -->
-      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
         <div>
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
               <h2 id="gap-chart-title" class="text-base font-semibold text-white flex items-center">
                 <i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>
-                歷代最新成交價與世代價差比較
+                歷代成交行情與世代價差比較
               </h2>
-              <p id="gap-chart-sub" class="text-xs text-slate-400 mt-0.5">比較相鄰世代最新行情與跨代價差</p>
+              <p id="gap-chart-sub" class="text-xs text-slate-400 mt-0.5">比較相鄰世代成交基準與跨代價差</p>
             </div>
             <div class="flex items-center space-x-2">
               <select id="gap-spec-filter" onchange="renderGenerationGapChart()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-purple-500">
-                <option value="OVERALL">全系列最新成交</option>
                 <option value="BASE_128G" selected>標準版 128G (熱門基準)</option>
+                <option value="OVERALL">全系列成交</option>
                 <option value="PRO_256G">Pro 256G (旗艦熱門)</option>
                 <option value="PRO_MAX_256G">Pro Max 256G (頂級旗艦)</option>
                 <option value="AVG">全系列成交均價</option>
@@ -398,6 +482,10 @@
           </div>
           <div class="relative h-80 w-full">
             <canvas id="generationGapChart"></canvas>
+            <div id="gap-chart-empty" class="chart-empty-overlay hidden">
+              <span class="text-sm font-medium text-slate-300">所選規格在當前時間區間內無已成交紀錄</span>
+              <span class="text-xs text-slate-500 mt-1">請切換規格或放寬時間範圍</span>
+            </div>
           </div>
           <div id="gap-summary-cards" class="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2 text-xs"></div>
         </div>
@@ -405,14 +493,14 @@
     </div>
 
     <!-- Grouped Price Stats Summary Table -->
-    <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+    <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
         <div>
           <h2 class="text-base font-semibold text-white flex items-center">
             <i data-lucide="layers" class="w-4 h-4 mr-2 text-sky-400"></i>
-            機型與容量規格行情總表 (點擊可快速過濾下方明細)
+            機型與容量規格行情總表 (點擊列可篩選明細 · 點擊價格可開 PTT 原文核對)
           </h2>
-          <p class="text-xs text-slate-400 mt-0.5">統計各機型容量之「成交最低/最高」、「最新成交」與「最新掛售」完整行情與折讓價差</p>
+          <p class="text-xs text-slate-400 mt-0.5">統計「成交中位數 / IQR 核心區間 (25%~75%)」、「極值範圍」、「最新成交/掛售原文」與「掛售/成交中位數價差」；樣本 &lt; 5 筆會標記提示</p>
         </div>
         <div class="text-xs text-slate-400 flex items-center gap-2">
           <span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono text-[11px]">
@@ -426,13 +514,13 @@
             <tr class="border-b border-slate-700 text-slate-300 uppercase tracking-wider bg-slate-900">
               <th onclick="toggleSummarySort('model')" class="py-3.5 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">機型 <span id="sort-icon-model">↕</span></th>
               <th onclick="toggleSummarySort('capacity')" class="py-3.5 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">容量 <span id="sort-icon-capacity">↕</span></th>
-              <th onclick="toggleSummarySort('total_count')" class="py-3.5 px-4 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">總篇數 <span id="sort-icon-total_count">↕</span></th>
+              <th onclick="toggleSummarySort('total_count')" class="py-3.5 px-4 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">有效樣本 <span id="sort-icon-total_count">↕</span></th>
               <th onclick="toggleSummarySort('sold_ratio')" class="py-3.5 px-4 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">已成交 (率) <span id="sort-icon-sold_ratio">↕</span></th>
-              <th onclick="toggleSummarySort('sold_min')" class="py-3.5 px-4 text-emerald-400 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-emerald-300 transition">成交最低 <span id="sort-icon-sold_min">↕</span></th>
-              <th onclick="toggleSummarySort('sold_max')" class="py-3.5 px-4 text-emerald-400 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-emerald-300 transition">成交最高 <span id="sort-icon-sold_max">↕</span></th>
-              <th onclick="toggleSummarySort('latest_sold')" class="py-3.5 px-4 text-emerald-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-emerald-300 transition">最新成交 <span id="sort-icon-latest_sold">↕</span></th>
-              <th onclick="toggleSummarySort('latest_active')" class="py-3.5 px-4 text-sky-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-sky-300 transition">最新掛售 <span id="sort-icon-latest_active">↕</span></th>
-              <th onclick="toggleSummarySort('price_diff')" class="py-3.5 px-4 text-amber-400 sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-amber-300 transition">價差折讓 <span id="sort-icon-price_diff">↕</span></th>
+              <th onclick="toggleSummarySort('sold_median')" class="py-3.5 px-4 text-emerald-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-emerald-300 transition">成交中位數 / IQR <span id="sort-icon-sold_median">↕</span></th>
+              <th onclick="toggleSummarySort('sold_min')" class="py-3.5 px-4 text-slate-300 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-white transition">成交極值 (低~高) <span id="sort-icon-sold_min">↕</span></th>
+              <th onclick="toggleSummarySort('latest_sold')" class="py-3.5 px-4 text-emerald-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-emerald-300 transition">最新成交 (原文) <span id="sort-icon-latest_sold">↕</span></th>
+              <th onclick="toggleSummarySort('latest_active')" class="py-3.5 px-4 text-sky-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-sky-300 transition">最新掛售 (原文) <span id="sort-icon-latest_active">↕</span></th>
+              <th onclick="toggleSummarySort('price_diff')" class="py-3.5 px-4 text-amber-400 sticky top-0 bg-slate-900 z-20 whitespace-nowrap cursor-pointer hover:text-amber-300 transition">掛售 vs 成交價差 <span id="sort-icon-price_diff">↕</span></th>
             </tr>
           </thead>
           <tbody id="summary-tbody" class="divide-y divide-slate-800/60">
@@ -443,7 +531,7 @@
     </div>
 
     <!-- Filter & Detailed Articles Table -->
-    <div id="articles-section" class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-6">
+    <div id="articles-section" class="id-panel scroll-mt-32 p-6 rounded-xl bg-slate-900/60 border border-slate-800 space-y-6">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-3">
           <div>
@@ -481,7 +569,7 @@
       </div>
 
       <!-- Advanced Filter Controls -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
+      <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1">子機型</label>
           <select id="filter-model" onchange="applyFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500">
@@ -518,18 +606,19 @@
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-slate-400 mb-1">資料品質</label>
+          <label class="block text-xs font-medium text-slate-400 mb-1">資料品質 / 行情納入</label>
           <select id="filter-quality" onchange="applyFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500">
-            <option value="ALL">全部資料</option>
-            <option value="REVIEW">僅看需複核</option>
-            <option value="GOOD">僅看無疑慮</option>
+            <option value="ALL">全部收錄資料</option>
+            <option value="ELIGIBLE">僅納入行情統計樣本</option>
+            <option value="GOOD">僅看無品質疑慮</option>
+            <option value="REVIEW">僅看需複核 / 排除統計</option>
           </select>
         </div>
 
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1">關鍵字搜尋 (地區/顏色/標題/保固)</label>
           <div class="relative">
-            <input type="text" id="filter-keyword" oninput="applyFilters()" placeholder="例如：台北、原色、90%、AppleCare..." class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg pl-8 pr-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500 placeholder-slate-500">
+            <input type="text" id="filter-keyword" oninput="onKeywordInput()" placeholder="例如：台北、原色、90%、AppleCare..." class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg pl-8 pr-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500 placeholder-slate-500">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
           </div>
         </div>
@@ -539,13 +628,14 @@
       <div class="overflow-x-auto rounded-xl border border-slate-800">
         <table class="w-full text-left text-xs border-collapse">
           <thead>
-            <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider bg-slate-900/60">
-              <th class="py-3 px-4">狀態 / 標籤</th>
-              <th class="py-3 px-4 cursor-pointer hover:text-white" onclick="changeSort('date')">日期 ↕</th>
+            <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider bg-slate-900/60 select-none">
+              <th class="py-3 px-3 text-center whitespace-nowrap w-14">蒐藏</th>
+              <th class="py-3 px-4">狀態 / 品質標記</th>
+              <th class="py-3 px-4 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('date')">日期 <span id="articles-sort-date" class="text-sky-400">▼</span></th>
               <th class="py-3 px-4">地點</th>
               <th class="py-3 px-4">機型</th>
               <th class="py-3 px-4">容量</th>
-              <th class="py-3 px-4 cursor-pointer hover:text-white" onclick="changeSort('price')">價格 (NT$) ↕</th>
+              <th class="py-3 px-4 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('price')">價格 (NT$) <span id="articles-sort-price" class="text-slate-500">↕</span></th>
               <th class="py-3 px-4">電池</th>
               <th class="py-3 px-4">保固</th>
               <th class="py-3 px-4">PTT 標題 (點擊開原文)</th>
@@ -577,18 +667,23 @@
     <div id="mini-compare-view" class="hidden space-y-8">
 
       <!-- Hero Banner -->
-      <div class="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-900 via-amber-950/25 to-slate-900 border border-amber-500/30 shadow-xl relative overflow-hidden">
+      <div class="id-panel p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-slate-900 via-amber-950/25 to-slate-900 border border-amber-500/30 shadow-xl relative overflow-hidden">
         <div class="absolute -right-12 -top-12 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
         <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold mb-3">
-              <i data-lucide="scale" class="w-3.5 h-3.5"></i> iPad mini 世代成交與價差雷達
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                <i data-lucide="scale" class="w-3.5 h-3.5"></i> iPad mini 世代成交與價差雷達
+              </div>
+              <span id="mini-compare-date-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-slate-300 text-xs font-mono">
+                統計區間載入中...
+              </span>
             </div>
             <h2 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              iPad mini 歷代最新成交價與世代價差分析
+              iPad mini 歷代成交行情與世代價差分析
             </h2>
             <p class="text-xs sm:text-sm text-slate-300 mt-2 max-w-3xl leading-relaxed">
-              即時統計 PTT MacShop 實時交易資料庫。全面對比 <span class="text-rose-400 font-semibold">iPad mini 8 (A18)</span>、<span class="text-amber-400 font-semibold">iPad mini 7 (A17 Pro)</span>、<span class="text-sky-400 font-semibold">iPad mini 6 (A15)</span>、<span class="text-emerald-400 font-semibold">iPad mini 5 (A12)</span> 及 <span class="text-purple-400 font-semibold">iPad mini 4</span> 的真實成交行情、跨代升級價差與完整成交明細比價。
+              即時統計 PTT MacShop 有效已售出樣本（已排除多金額、合售、離群與配件誤判貼文）。動態對比 <span class="text-rose-400 font-semibold">iPad mini 8</span>、<span class="text-amber-400 font-semibold">iPad mini 7</span>、<span class="text-sky-400 font-semibold">iPad mini 6</span>、<span class="text-emerald-400 font-semibold">iPad mini 5</span> 及 <span class="text-purple-400 font-semibold">iPad mini 4</span> 的中位數行情、IQR 集中區間、樣本數與跨代價差。
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2.5">
@@ -602,242 +697,34 @@
         </div>
       </div>
 
-      <!-- 5 Generation Price Overview Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-
-        <!-- mini 8 -->
-        <div class="p-5 rounded-2xl bg-gradient-to-b from-slate-900/90 to-rose-950/20 border border-rose-500/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div class="flex justify-between items-start">
-              <span class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30">最新世代 · A18</span>
-              <span id="mini8-sold-count" class="text-xs text-slate-400">成交 0 筆</span>
-            </div>
-            <h3 class="text-lg font-bold text-white mt-3 flex items-center gap-2">
-              iPad mini 8
-              <span class="text-xs font-normal text-slate-400">(最新旗艦)</span>
-            </h3>
-            <div class="mt-3 space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 128G:</span>
-                <span class="text-emerald-400 font-bold font-mono">即時市場統計</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 256G:</span>
-                <span class="text-emerald-400 font-bold font-mono">即時市場統計</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">Cellular 版:</span>
-                <span class="text-sky-400 font-bold font-mono">即時市場統計</span>
-              </div>
-            </div>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-rose-300/80 flex items-center justify-between">
-            <span>最新世代系列</span>
-            <span class="text-slate-400 font-mono">持續收錄</span>
-          </div>
-        </div>
-        
-        <!-- mini 7 -->
-        <div class="p-5 rounded-2xl bg-gradient-to-b from-slate-900/90 to-amber-950/20 border border-amber-500/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div class="flex justify-between items-start">
-              <span class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30">現役旗艦 · A17 Pro</span>
-              <span id="mini7-sold-count" class="text-xs text-slate-400">成交 250+ 筆</span>
-            </div>
-            <h3 class="text-lg font-bold text-white mt-3 flex items-center gap-2">
-              iPad mini 7
-              <span class="text-xs font-normal text-slate-400">(2024~2026)</span>
-            </h3>
-            <div class="mt-3 space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 128G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 11,000 ~ 13,500</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 256G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 14,000 ~ 16,000</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">Cellular 版:</span>
-                <span class="text-sky-400 font-bold font-mono">NT$ 14,500 ~ 18,500</span>
-              </div>
-            </div>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-amber-300/80 flex items-center justify-between">
-            <span>中位數：<strong class="text-white font-mono">$13,000</strong> (128G)</span>
-            <span>8GB RAM / AI 支援</span>
-          </div>
-        </div>
-
-        <!-- mini 6 -->
-        <div class="p-5 rounded-2xl bg-gradient-to-b from-slate-900/90 to-sky-950/20 border border-sky-500/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div class="flex justify-between items-start">
-              <span class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30">甜點性價比 · A15</span>
-              <span id="mini6-sold-count" class="text-xs text-slate-400">成交 230+ 筆</span>
-            </div>
-            <h3 class="text-lg font-bold text-white mt-3 flex items-center gap-2">
-              iPad mini 6
-              <span class="text-xs font-normal text-slate-400">(全面屏 Type-C)</span>
-            </h3>
-            <div class="mt-3 space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 64G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 6,000 ~ 7,500</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 256G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 8,500 ~ 10,000</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">Cellular 版:</span>
-                <span class="text-sky-400 font-bold font-mono">NT$ 8,000 ~ 12,000</span>
-              </div>
-            </div>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-sky-300/80 flex items-center justify-between">
-            <span>中位數：<strong class="text-white font-mono">$8,000</strong> (64G)</span>
-            <span>磁吸 Pencil 2 / 輕巧手遊</span>
-          </div>
-        </div>
-
-        <!-- mini 5 -->
-        <div class="p-5 rounded-2xl bg-gradient-to-b from-slate-900/90 to-emerald-950/20 border border-emerald-500/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div class="flex justify-between items-start">
-              <span class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">經典實用 · A12</span>
-              <span id="mini5-sold-count" class="text-xs text-slate-400">成交 50+ 筆</span>
-            </div>
-            <h3 class="text-lg font-bold text-white mt-3 flex items-center gap-2">
-              iPad mini 5
-              <span class="text-xs font-normal text-slate-400">(實體 Home 鍵)</span>
-            </h3>
-            <div class="mt-3 space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 64G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 3,200 ~ 4,200</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 256G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 4,500 ~ 5,500</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">Cellular 版:</span>
-                <span class="text-sky-400 font-bold font-mono">NT$ 5,000 ~ 6,000</span>
-              </div>
-            </div>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-emerald-300/80 flex items-center justify-between">
-            <span>中位數：<strong class="text-white font-mono">$4,000</strong> (64G)</span>
-            <span>全貼合螢幕 / Pencil 1</span>
-          </div>
-        </div>
-
-        <!-- mini 4 -->
-        <div class="p-5 rounded-2xl bg-gradient-to-b from-slate-900/90 to-purple-950/20 border border-purple-500/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div class="flex justify-between items-start">
-              <span class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/30">超低預算 · A8</span>
-              <span id="mini4-sold-count" class="text-xs text-slate-400">成交 20+ 筆</span>
-            </div>
-            <h3 class="text-lg font-bold text-white mt-3 flex items-center gap-2">
-              iPad mini 4
-              <span class="text-xs font-normal text-slate-400">(電子書/影音機)</span>
-            </h3>
-            <div class="mt-3 space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 16G~64G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 2,000 ~ 2,800</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">WiFi 128G:</span>
-                <span class="text-emerald-400 font-bold font-mono">NT$ 2,800 ~ 3,200</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-slate-400">Cellular 版:</span>
-                <span class="text-sky-400 font-bold font-mono">NT$ 2,500 ~ 3,000</span>
-              </div>
-            </div>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-purple-300/80 flex items-center justify-between">
-            <span>中位數：<strong class="text-white font-mono">$2,800</strong> (全規格)</span>
-            <span>入門閱讀 / PDF 看盤</span>
-          </div>
-        </div>
-
+      <!-- 5 Generation Price Overview Cards (Dynamically rendered from real data) -->
+      <div id="mini-gen-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <!-- Populated dynamically by renderMiniCompareView() -->
       </div>
 
-      <!-- Generational Price Difference Analysis Grid -->
-      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-800/80 pb-3">
+      <!-- Generational Price Difference Analysis Grid (Dynamically rendered) -->
+      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
           <div class="flex items-center gap-2">
             <i data-lucide="arrow-right-left" class="w-5 h-5 text-amber-400"></i>
-            <h3 class="text-base font-bold text-white">跨世代價差與升級溢價深度解析</h3>
+            <h3 class="text-base font-bold text-white">跨世代成交中位數價差解析 (即時計算)</h3>
           </div>
-          <span class="text-xs text-slate-400 font-mono">PTT MacShop 實際成交比價</span>
+          <span class="text-xs text-slate-400 font-mono">依選定時間區間之有效成交中位數對比</span>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-          <!-- Diff 1: mini 7 vs mini 6 -->
-          <div class="p-4 rounded-xl bg-slate-800/60 border border-amber-500/20 relative">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-amber-300">iPad mini 7 🆚 mini 6</span>
-              <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/20 text-amber-300">+50% ~ +62.5%</span>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-              <span class="text-2xl font-black text-amber-400 font-mono">+NT$ 5,000</span>
-              <span class="text-xs text-slate-400">(同 256G 或 入門款)</span>
-            </div>
-            <p class="text-xs text-slate-300 mt-2.5 leading-relaxed">
-              • <strong>入門款</strong>：mini 7 (128G, $13,000) vs mini 6 (64G, $8,000)，價差 <strong>$5,000</strong>。<br>
-              • <strong>同 256G</strong>：mini 7 ($15,000) vs mini 6 ($10,000)，價差亦為 <strong>$5,000</strong>。<br>
-              • <strong>升級效益</strong>：+$5,000 享有入門容量翻倍、RAM 翻倍至 8GB 與 Apple Intelligence 支援，抗跌性高。
-            </p>
-          </div>
-
-          <!-- Diff 2: mini 6 vs mini 5 -->
-          <div class="p-4 rounded-xl bg-slate-800/60 border border-sky-500/20 relative">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-sky-300">iPad mini 6 🆚 mini 5</span>
-              <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-sky-500/20 text-sky-300">+100% 翻倍價差</span>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-              <span class="text-2xl font-black text-sky-400 font-mono">+NT$ 4,000 ~ 5,000</span>
-              <span class="text-xs text-slate-400">(整整高出 1 倍)</span>
-            </div>
-            <p class="text-xs text-slate-300 mt-2.5 leading-relaxed">
-              • <strong>64G WiFi</strong>：mini 6 ($8,000) vs mini 5 ($4,000)，價差 <strong>$4,000</strong>。<br>
-              • <strong>256G WiFi</strong>：mini 6 ($10,000) vs mini 5 ($5,000)，價差 <strong>$5,000</strong>。<br>
-              • <strong>升級效益</strong>：全面屏超窄邊框、USB Type-C 與 Apple Pencil 2 磁吸充電帶來的使用體驗質變，二手價格直接拉開一倍差距。
-            </p>
-          </div>
-
-          <!-- Diff 3: mini 5 vs mini 4 -->
-          <div class="p-4 rounded-xl bg-slate-800/60 border border-emerald-500/20 relative">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-emerald-300">iPad mini 5 🆚 mini 4</span>
-              <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/20 text-emerald-300">+42.9% 效能鴻溝</span>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-              <span class="text-2xl font-black text-emerald-400 font-mono">+NT$ 1,200</span>
-              <span class="text-xs text-slate-400">($4,000 vs $2,800)</span>
-            </div>
-            <p class="text-xs text-slate-300 mt-2.5 leading-relaxed">
-              • <strong>基準價差</strong>：mini 5 普遍成交於 $3,500~$4,500，而 mini 4 則落在 $2,500~$3,000。<br>
-              • <strong>系統支援</strong>：mini 5 搭載 A12 仿生晶片，仍支援主流 App 與近代 iPadOS，而 mini 4 (A8) 停留在 iOS 15，日常流暢度差別明顯。
-            </p>
-          </div>
+        <div id="mini-diff-cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 pt-1">
+          <!-- Populated dynamically by renderMiniCompareView() -->
         </div>
       </div>
 
       <!-- Generational Comparison Summary Table -->
-      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <i data-lucide="layers" class="w-5 h-5 text-amber-400"></i>
             <div>
               <h3 class="text-base font-bold text-white">歷代機型規格成交行情彙總比較表</h3>
-              <p class="text-xs text-slate-400 mt-0.5">點擊各規格欄位可快速篩選下方成交清單</p>
+              <p class="text-xs text-slate-400 mt-0.5">點擊列可快速篩選下方成交清單；樣本 &lt; 5 筆會標記提醒</p>
             </div>
           </div>
           <span class="text-xs px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
@@ -852,11 +739,11 @@
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">世代</th>
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">連線規格</th>
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">容量</th>
-                <th class="py-3 px-4 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap">成交筆數</th>
-                <th class="py-3 px-4 text-emerald-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">最新成交價</th>
+                <th class="py-3 px-4 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap">成交樣本</th>
+                <th class="py-3 px-4 text-emerald-400 font-bold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">最新成交 (原文)</th>
                 <th class="py-3 px-4 text-emerald-400 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">成交中位數</th>
-                <th class="py-3 px-4 text-emerald-400 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">成交平均價</th>
-                <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">行情區間 (最低~最高)</th>
+                <th class="py-3 px-4 text-sky-300 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">集中區間 (IQR)</th>
+                <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">極值 (最低~最高)</th>
                 <th class="py-3 px-4 text-amber-400 font-semibold sticky top-0 bg-slate-900 z-20 whitespace-nowrap">相比前代同級價差</th>
               </tr>
             </thead>
@@ -868,14 +755,14 @@
       </div>
 
       <!-- Live Transactions Table with Real-time Filters & PTT Links -->
-      <div id="mini-transactions-section" class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-5">
+      <div id="mini-transactions-section" class="id-panel scroll-mt-32 p-6 rounded-xl bg-slate-900/60 border border-slate-800 space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
           <div>
             <h3 class="text-base font-bold text-white flex items-center gap-2">
               <i data-lucide="shopping-bag" class="w-5 h-5 text-emerald-400"></i>
               歷代已售出成交清單明細 (<span id="mini-tx-count" class="text-emerald-400">0</span> 筆)
             </h3>
-            <p class="text-xs text-slate-400 mt-1">包含原作者掛售/修改之真實成交價，附 PTT 原文超連結可點擊核對推文與機況</p>
+            <p class="text-xs text-slate-400 mt-1">已售出有效樣本之真實成交價，滑鼠移至價格可檢視原文價格欄，附 PTT 原文超連結可點擊核對</p>
           </div>
 
           <!-- Quick Generation Pills -->
@@ -890,7 +777,7 @@
         </div>
 
         <!-- Filter Controls Bar -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+        <div class="id-well grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
           <div>
             <label class="block text-[11px] font-medium text-slate-400 mb-1">連線版本</label>
             <select id="mini-filter-conn" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500">
@@ -904,10 +791,14 @@
             <label class="block text-[11px] font-medium text-slate-400 mb-1">容量規格</label>
             <select id="mini-filter-cap" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500">
               <option value="ALL">全部容量</option>
+              <option value="16G">16G</option>
+              <option value="32G">32G</option>
               <option value="64G">64G</option>
               <option value="128G">128G</option>
               <option value="256G">256G</option>
               <option value="512G">512G</option>
+              <option value="1TB">1TB</option>
+              <option value="未標示">未標示</option>
             </select>
           </div>
 
@@ -924,7 +815,7 @@
             <label class="block text-[11px] font-medium text-slate-400 mb-1">關鍵字搜尋 (地點/顏色/筆等)</label>
             <div class="relative">
               <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
-              <input type="text" id="mini-filter-kw" oninput="applyMiniFilters()" placeholder="搜尋台北、星光、Pencil..." class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg pl-8 pr-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 placeholder-slate-500">
+              <input type="text" id="mini-filter-kw" oninput="onMiniKeywordInput()" placeholder="搜尋台北、星光、Pencil..." class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg pl-8 pr-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500 placeholder-slate-500">
             </div>
           </div>
         </div>
@@ -934,6 +825,7 @@
           <table class="w-full text-left text-xs border-collapse">
             <thead>
               <tr class="border-b border-slate-800 text-slate-400 bg-slate-900 select-none">
+                <th class="py-3 px-3 text-center sticky top-0 bg-slate-900 z-20 whitespace-nowrap w-14">蒐藏</th>
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">成交日期</th>
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">世代機型</th>
                 <th class="py-3 px-4 sticky top-0 bg-slate-900 z-20 whitespace-nowrap">容量</th>
@@ -966,13 +858,172 @@
     </div>
     <!-- End iPad mini Generational Comparison View -->
 
-  </main>
+    <!-- Favorites / My Collection View -->
+    <div id="favorites-view" class="hidden space-y-8">
 
-  <footer class="border-t border-slate-800 py-8 text-center text-xs text-slate-500 mt-12">
-    <p>PTT MacShop iPhone 行情雷達 · 資料來源：批踢踢實業坊 MacShop 板</p>
-    <p class="mt-1">由 Antigravity 自動抓取分析系統生成</p>
-  </footer>
+      <!-- Header & Actions -->
+      <div class="id-panel p-6 rounded-xl bg-gradient-to-r from-slate-900 via-rose-950/20 to-slate-900 border border-rose-500/25 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold mb-2">
+            <i data-lucide="bookmark" class="w-3.5 h-3.5"></i> 個人追蹤清單
+          </div>
+          <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">我的蒐藏清單</h2>
+          <p class="text-xs sm:text-sm text-slate-400 mt-1">
+            追蹤感興趣的 PTT MacShop 貼文，資料更新後自動比對價格漲跌、售出狀態異動與目標價達成狀況。
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button type="button" onclick="markAllFavoritesSeen()" class="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95">
+            <i data-lucide="check-check" class="w-3.5 h-3.5 mr-1.5 text-emerald-400"></i> 全部標記已讀
+          </button>
+          <button type="button" onclick="clearFavorites()" class="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition active:scale-95">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5 mr-1.5"></i> 清空蒐藏
+          </button>
+        </div>
+      </div>
 
-  <script src="app.js?v=2.4"></script>
+      <!-- KPI Cards Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">蒐藏總數</p>
+              <h3 id="fav-kpi-total" class="text-3xl font-bold text-white mt-1 tabular-nums">0</h3>
+            </div>
+            <div class="p-2.5 rounded-xl bg-rose-500/10 text-rose-400">
+              <i data-lucide="bookmark" class="w-5 h-5"></i>
+            </div>
+          </div>
+          <p class="mt-3 text-xs text-slate-400">儲存在本機瀏覽器的追蹤項目</p>
+        </div>
+
+        <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">販售中</p>
+              <h3 id="fav-kpi-active" class="text-3xl font-bold text-emerald-400 mt-1 tabular-nums">0</h3>
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400">
+              <i data-lucide="tag" class="w-5 h-5"></i>
+            </div>
+          </div>
+          <p class="mt-3 text-xs text-slate-400">目前仍可購買的掛售項目</p>
+        </div>
+
+        <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">降價 / 達目標價</p>
+              <h3 id="fav-kpi-price-drop" class="text-3xl font-bold text-sky-400 mt-1 tabular-nums">0</h3>
+            </div>
+            <div class="p-2.5 rounded-xl bg-sky-500/10 text-sky-400">
+              <i data-lucide="trending-down" class="w-5 h-5"></i>
+            </div>
+          </div>
+          <p class="mt-3 text-xs text-slate-400">價格低於蒐藏時或低於目標價</p>
+        </div>
+
+        <div class="id-card p-5 rounded-xl bg-slate-900/60 border border-slate-800 shadow-sm">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">狀態/價格變動</p>
+              <h3 id="fav-kpi-status-changed" class="text-3xl font-bold text-amber-400 mt-1 tabular-nums">0</h3>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
+              <i data-lucide="bell-ring" class="w-5 h-5"></i>
+            </div>
+          </div>
+          <p class="mt-3 text-xs text-slate-400">更新後尚未標記已讀的異動項目</p>
+        </div>
+      </div>
+
+      <!-- Filter & Sort Bar -->
+      <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
+        <div>
+          <label for="fav-filter-status" class="block text-xs font-medium text-slate-400 mb-1">狀態 / 異動篩選</label>
+          <select id="fav-filter-status" onchange="applyFavoritesFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500">
+            <option value="ALL">全部狀態</option>
+            <option value="販售中">🟢 販售中</option>
+            <option value="暫售">🟡 暫售</option>
+            <option value="洽中">🟣 洽中</option>
+            <option value="已售出">🔴 已售出</option>
+            <option value="CHANGED">🔔 僅看有異動</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="fav-filter-device" class="block text-xs font-medium text-slate-400 mb-1">裝置分類</label>
+          <select id="fav-filter-device" onchange="applyFavoritesFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500">
+            <option value="ALL">全部裝置</option>
+            <option value="iphone">iPhone</option>
+            <option value="ipad_mini">iPad mini</option>
+            <option value="ipad_pro">iPad Pro</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="fav-sort-order" class="block text-xs font-medium text-slate-400 mb-1">排序方式</label>
+          <select id="fav-sort-order" onchange="applyFavoritesFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500">
+            <option value="added_desc">最近蒐藏優先</option>
+            <option value="date_desc">貼文日期新到舊</option>
+            <option value="price_asc">目前價格低到高</option>
+            <option value="price_desc">目前價格高到低</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="fav-filter-kw" class="block text-xs font-medium text-slate-400 mb-1">關鍵字搜尋 (型號/標題/備註)</label>
+          <div class="relative">
+            <input type="text" id="fav-filter-kw" oninput="applyFavoritesFilters()" placeholder="搜尋型號、標題或個人備註..." class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg pl-8 pr-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500 placeholder-slate-500">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- Favorites Table -->
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider bg-slate-900/60 select-none">
+              <th class="py-3 px-3 text-center whitespace-nowrap w-20">蒐藏/移除</th>
+              <th class="py-3 px-4 whitespace-nowrap">日期</th>
+              <th class="py-3 px-4 whitespace-nowrap">裝置型號與容量</th>
+              <th class="py-3 px-4">標題 / 連結</th>
+              <th class="py-3 px-4 whitespace-nowrap">目前價格 / 漲跌</th>
+              <th class="py-3 px-4 whitespace-nowrap">狀態 / 異動</th>
+              <th class="py-3 px-4 whitespace-nowrap">目標價</th>
+              <th class="py-3 px-4">備註</th>
+            </tr>
+          </thead>
+          <tbody id="favorites-tbody" class="divide-y divide-slate-800/60">
+            <!-- Rendered by app.js -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Empty State -->
+      <div id="fav-empty-state" class="hidden py-14 px-6 rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-slate-800/80 text-rose-400 flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="bookmark" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-sm font-semibold text-slate-200">目前沒有符合條件的蒐藏項目</h3>
+        <p class="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+          您可以在各裝置分頁或比價表格左側點擊「蒐藏」按鈕加入追蹤，或調整上方的篩選條件。
+        </p>
+      </div>
+
+    </div>
+    <!-- End Favorites / My Collection View -->
+
+      </main>
+
+      <footer class="border-t border-white/[0.07] py-6 text-center text-xs text-slate-500 mt-8">
+        <p>PTT MacShop Apple 行情雷達 · 資料來源：批踢踢實業坊 MacShop 板</p>
+        <p class="mt-1 font-mono text-[10px] tracking-wider uppercase text-slate-600">ANTIGRAVITY MARKET TELEMETRY SYSTEM</p>
+      </footer>
+    </div>
+  </div>
+
+  <script src="app.js?v=2.6"></script>
 </body>
 </html>

@@ -1,9 +1,11 @@
 import sqlite3
 import os
+import threading
 import time
 
 DB_DIR = os.path.join(os.path.dirname(__file__), "data")
 DB_PATH = os.path.join(DB_DIR, "macshop.db")
+_WRITE_LOCK = threading.Lock()
 
 def get_connection():
     os.makedirs(DB_DIR, exist_ok=True)
@@ -90,15 +92,18 @@ def init_db():
     conn.close()
 
 def save_raw_article(article_id, url, query_keyword, title, author, timestamp, raw_html):
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT OR REPLACE INTO raw_articles 
-        (article_id, url, query_keyword, title, author, timestamp, raw_html, is_parsed)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-    """, (article_id, url, query_keyword, title, author, timestamp, raw_html))
-    conn.commit()
-    conn.close()
+    with _WRITE_LOCK:
+        conn = get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT OR REPLACE INTO raw_articles
+                (article_id, url, query_keyword, title, author, timestamp, raw_html, is_parsed)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+            """, (article_id, url, query_keyword, title, author, timestamp, raw_html))
+            conn.commit()
+        finally:
+            conn.close()
 
 def get_existing_article_ids():
     conn = get_connection()
@@ -192,20 +197,37 @@ def get_stale_articles(max_age_days=30):
     conn.close()
     return rows
 
-def update_raw_html(article_id, raw_html):
+def update_raw_html(article_id, raw_html, title=None):
     """
-    Update the stored HTML of an existing article and reset is_parsed = 0
-    so the analyzer will re-parse it on next run.
+    Update the stored HTML (and optionally title) of an existing article and reset
+    is_parsed = 0 only if the HTML or title actually changed.
     """
+    return batch_update_raw_html([(article_id, raw_html, title)])
+
+def batch_update_raw_html(updates):
+    """
+    Batch-update stored HTML (and optional title) for existing articles in one
+    transaction. Only rows whose HTML or title changed are reset to is_parsed = 0.
+    Each item in `updates` is (article_id, raw_html, title_or_none).
+    """
+    if not updates:
+        return 0
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-        UPDATE raw_articles
-        SET raw_html = ?, is_parsed = 0
-        WHERE article_id = ?
-    """, (raw_html, article_id))
+    changed = 0
+    for article_id, raw_html, new_title in updates:
+        cursor.execute("""
+            UPDATE raw_articles
+            SET raw_html = ?,
+                title = COALESCE(?, title),
+                is_parsed = 0
+            WHERE article_id = ?
+              AND (raw_html IS NOT ? OR (? IS NOT NULL AND title IS NOT ?))
+        """, (raw_html, new_title, article_id, raw_html, new_title, new_title))
+        changed += cursor.rowcount
     conn.commit()
     conn.close()
+    return changed
 
 if __name__ == "__main__":
     init_db()

@@ -51,6 +51,10 @@ class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
             days = float(params.get('days', ['3'])[0])
         except (ValueError, IndexError):
             days = 3.0
+        try:
+            refresh_days = max(int(params.get('refresh_days', [max(int(days), 30)])[0]), 1)
+        except (ValueError, IndexError):
+            refresh_days = max(int(days), 30)
 
         if not _update_lock.acquire(blocking=False):
             self.send_response(409)
@@ -65,12 +69,12 @@ class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
         _is_updating = True
         try:
             print(f"\n============================================================")
-            print(f"[*] [API] 收到網頁端更新請求：抓取近 {days:g} 天資料...")
+            print(f"[*] [API] 收到網頁端更新請求：抓取近 {days:g} 天新文 + 回查近 {refresh_days} 天售出狀態...")
             print(f"============================================================")
             crawler.crawl_all(days=days, max_workers=5, full_scan=False)
-            crawler.refresh_stale_statuses(max_age_days=max(int(days), 1), max_workers=5)
+            crawler.refresh_stale_statuses(max_age_days=refresh_days, max_workers=8)
             analyzer.analyze(force_reparse=False)
-            print(f"[OK] [API] 近 {days:g} 天資料更新與分析完成！\n")
+            print(f"[OK] [API] 近 {days:g} 天新文與近 {refresh_days} 天狀態更新分析完成！\n")
 
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')

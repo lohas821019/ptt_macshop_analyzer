@@ -5,6 +5,7 @@ import time
 import datetime
 import concurrent.futures
 import threading
+import html as html_lib
 from urllib.parse import quote_plus
 import database
 
@@ -23,6 +24,7 @@ SERIES_QUERIES = [
     "iPad mini 7",
     "iPad mini 6",
     "ipadmini",
+    "ipdamini",
     "iPad Pro",
 ]
 
@@ -231,15 +233,29 @@ def crawl_ipad_pro(years=2, days=None, max_pages=None, max_workers=5, full_scan=
 def crawl_ipad_mini(years=2, days=None, max_pages=None, max_workers=5, full_scan=False):
     """Crawl iPad mini sales posts only."""
     total = 0
-    for q in ["iPad mini 8", "iPad mini", "iPad mini 7", "iPad mini 6", "ipadmini"]:
+    for q in ["iPad mini 8", "iPad mini", "iPad mini 7", "iPad mini 6", "ipadmini", "ipdamini"]:
         total += crawl_series(q, years=years, days=days, max_pages=max_pages,
                               max_workers=max_workers, full_scan=full_scan)
     return total
 
-def refresh_stale_statuses(max_age_days=30, max_workers=5):
+def extract_html_title(raw_html):
+    """Extract the current article title from PTT HTML metalines, if present."""
+    if not raw_html:
+        return None
+    m = re.search(
+        r'<div class="article-metaline">\s*<span class="article-meta-tag">標題</span>\s*<span class="article-meta-value">(.*?)</span>\s*</div>',
+        raw_html,
+        re.DOTALL,
+    )
+    if not m:
+        return None
+    cleaned = html_lib.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip()
+    return cleaned or None
+
+def refresh_stale_statuses(max_age_days=30, max_workers=8):
     """
     Re-fetches HTML for recently listed, non-sold articles to capture
-    post-listing edits (e.g., seller marks item as sold by editing the body).
+    post-listing edits or author push comments (e.g., seller comments '已售出').
     Only articles within the past `max_age_days` days are checked.
     """
     database.init_db()
@@ -257,24 +273,25 @@ def refresh_stale_statuses(max_age_days=30, max_workers=5):
             _thread_local.session = create_session()
         return _thread_local.session
 
-    refreshed = 0
+    updates = []
 
     def worker(row):
         s = get_session()
-        html = fetch_article_html(s, row['url'])
-        if html is not None:
-            database.update_raw_html(row['article_id'], html)
-            return True
-        return False
+        raw_html = fetch_article_html(s, row['url'])
+        if raw_html is not None:
+            return (row['article_id'], raw_html, extract_html_title(raw_html))
+        return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(worker, row): row for row in stale}
         for f in concurrent.futures.as_completed(futures):
-            if f.result():
-                refreshed += 1
+            res = f.result()
+            if res is not None:
+                updates.append(res)
 
-    print(f"[OK] Refreshed HTML for {refreshed}/{len(stale)} articles. They will be re-parsed in next analysis step.")
-    return refreshed
+    changed = database.batch_update_raw_html(updates)
+    print(f"[OK] Refreshed HTML for {len(updates)}/{len(stale)} articles ({changed} updated). Changed articles will be re-parsed in next analysis step.")
+    return len(updates)
 
 if __name__ == "__main__":
     import sys

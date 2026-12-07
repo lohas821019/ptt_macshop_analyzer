@@ -1,12 +1,23 @@
+import datetime
 import json
 import os
-import datetime
-from collections import defaultdict
+from collections import Counter, defaultdict
 import numpy as np
 import database
 import parser
 
 JSON_PATH = os.path.join(os.path.dirname(__file__), "data", "iphone_data.json")
+
+EXCLUDED_QUALITY_FLAGS = frozenset({
+    "價格欄含多個金額",
+    "疑似合售",
+    "價格疑似離群",
+    "容量未明確標示",
+    "容量規格不符",
+    "世代未辨識",
+    "尺寸未辨識",
+})
+
 
 def calculate_stats(prices):
     if not prices:
@@ -19,16 +30,14 @@ def calculate_stats(prices):
             "mode": 0,
             "lowest10_avg": 0,
             "p25": 0,
-            "p75": 0
+            "p75": 0,
         }
     arr = np.array(prices)
     median_val = int(round(np.median(arr)))
-    
-    # Mode calculation
-    from collections import Counter
-    c = Counter(prices)
-    max_freq = max(c.values()) if c else 0
-    modes = [val for val, cnt in c.items() if cnt == max_freq]
+
+    counts = Counter(prices)
+    max_freq = max(counts.values())
+    modes = [val for val, cnt in counts.items() if cnt == max_freq]
     if len(modes) == 1:
         mode_val = modes[0]
     elif max_freq > 1:
@@ -36,10 +45,9 @@ def calculate_stats(prices):
     else:
         mode_val = median_val
 
-    # Lowest 10 average
     sorted_p = sorted(prices)
     lowest10 = sorted_p[:min(10, len(sorted_p))]
-    lowest10_avg = int(round(sum(lowest10) / len(lowest10))) if lowest10 else 0
+    lowest10_avg = int(round(sum(lowest10) / len(lowest10)))
 
     return {
         "count": len(prices),
@@ -50,21 +58,37 @@ def calculate_stats(prices):
         "mode": mode_val,
         "lowest10_avg": lowest10_avg,
         "p25": int(round(np.percentile(arr, 25))),
-        "p75": int(round(np.percentile(arr, 75)))
+        "p75": int(round(np.percentile(arr, 75))),
     }
 
-def flag_price_outliers(items):
-    """Flag extreme prices within a model/capacity group without deleting records."""
-    groups = defaultdict(list)
-    for item in items:
-        flags = json.loads(item['quality_flags']) if item.get('quality_flags') else []
-        if item.get('price') is not None and not any(f in flags for f in ("價格欄含多個金額", "疑似合售")):
-            groups[(item['device_type'], item['model'], item['capacity'], item['status'])].append(item)
 
-    for group_items in groups.values():
-        if len(group_items) < 8:
+def _parse_flags(raw_flags):
+    if not raw_flags:
+        return []
+    if isinstance(raw_flags, list):
+        return list(raw_flags)
+    try:
+        parsed = json.loads(raw_flags)
+        return parsed if isinstance(parsed, list) else []
+    except (TypeError, json.JSONDecodeError):
+        return []
+
+
+def flag_price_outliers(items):
+    """Flag extreme prices within a model/capacity/status group without deleting records."""
+    groups = defaultdict(list)
+    parsed_flags_by_idx = {}
+
+    for idx, item in enumerate(items):
+        flags = _parse_flags(item.get("quality_flags"))
+        parsed_flags_by_idx[idx] = flags
+        if item.get("price") is not None and "價格欄含多個金額" not in flags and "疑似合售" not in flags:
+            groups[(item["device_type"], item["model"], item["capacity"], item["status"])].append((idx, item))
+
+    for group_entries in groups.values():
+        if len(group_entries) < 8:
             continue
-        prices = np.array([it['price'] for it in group_items], dtype=float)
+        prices = np.array([it["price"] for _, it in group_entries], dtype=float)
         q1, q3 = np.percentile(prices, [25, 75])
         spread = q3 - q1
         if spread > 0:
@@ -72,37 +96,39 @@ def flag_price_outliers(items):
         else:
             median = float(np.median(prices))
             lower, upper = median * 0.7, median * 1.3
-        for item in group_items:
-            if item['price'] < lower or item['price'] > upper:
-                flags = json.loads(item['quality_flags']) if item.get('quality_flags') else []
+
+        for idx, item in group_entries:
+            if item["price"] < lower or item["price"] > upper:
+                flags = parsed_flags_by_idx[idx]
                 if "價格疑似離群" not in flags:
                     flags.append("價格疑似離群")
-                item['quality_flags'] = json.dumps(flags, ensure_ascii=False)
-                if item.get('quality_score') is not None:
-                    item['quality_score'] = max(0, item['quality_score'] - 25)
+                    if item.get("quality_score") is not None:
+                        item["quality_score"] = max(0, item["quality_score"] - 25)
 
-    excluded_flags = {
-        "價格欄含多個金額", "疑似合售", "價格疑似離群",
-        "容量未明確標示", "容量規格不符", "世代未辨識", "尺寸未辨識"
-    }
-    for item in items:
-        flags = json.loads(item['quality_flags']) if item.get('quality_flags') else []
-        item['market_eligible'] = (
-            item.get('quality_score') is not None
-            and item.get('price') is not None
-            and not any(flag in excluded_flags for flag in flags)
+    for idx, item in enumerate(items):
+        flags = parsed_flags_by_idx[idx]
+        item["_flags_list"] = flags
+        item["quality_flags"] = json.dumps(flags, ensure_ascii=False)
+        item["market_eligible"] = (
+            item.get("quality_score") is not None
+            and item.get("price") is not None
+            and not any(flag in EXCLUDED_QUALITY_FLAGS for flag in flags)
         )
 
-def analyze_category_data(items, series_order, capacity_order):
-    min_price_threshold = 1500 if any(it.get('device_type') == 'ipad_mini' for it in items) else 3000
-    items_with_price = [it for it in items if it['price'] is not None and it['price'] >= min_price_threshold and it.get('market_eligible', True)]
-    sold_items = [it for it in items_with_price if it['status'] == '已售出']
-    reserved_items = [it for it in items_with_price if it['status'] == '暫售']
-    pending_items = [it for it in items_with_price if it['status'] == '洽中']
-    active_items = [it for it in items_with_price if it['status'] == '販售中']
 
-    earliest_date = min((it['date_str'] for it in items), default="")
-    latest_date = max((it['date_str'] for it in items), default="")
+def analyze_category_data(items, series_order, capacity_order):
+    min_price_threshold = 1500 if any(it.get("device_type") == "ipad_mini" for it in items) else 3000
+    items_with_price = [
+        it for it in items
+        if it["price"] is not None and it["price"] >= min_price_threshold and it.get("market_eligible", True)
+    ]
+    sold_items = [it for it in items_with_price if it["status"] == "已售出"]
+    reserved_items = [it for it in items_with_price if it["status"] == "暫售"]
+    pending_items = [it for it in items_with_price if it["status"] == "洽中"]
+    active_items = [it for it in items_with_price if it["status"] == "販售中"]
+
+    earliest_date = min((it["date_str"] for it in items), default="")
+    latest_date = max((it["date_str"] for it in items), default="")
 
     summary = {
         "total_items": len(items),
@@ -114,26 +140,34 @@ def analyze_category_data(items, series_order, capacity_order):
         "sold_ratio": round((len(sold_items) / len(items_with_price) * 100), 1) if items_with_price else 0,
         "earliest_date": earliest_date,
         "latest_date": latest_date,
-        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
-    # Group by (Model, Capacity)
     model_cap_groups = {}
     for it in items_with_price:
-        key = (it['series'], it['model'], it['capacity'])
-        if key not in model_cap_groups:
-            model_cap_groups[key] = {
+        key = (it["series"], it["model"], it["capacity"])
+        grp = model_cap_groups.get(key)
+        if grp is None:
+            grp = {
                 "sold_prices": [],
                 "active_prices": [],
                 "all_prices": [],
-                "items": []
+                "latest_sold": None,
+                "latest_active": None,
             }
-        model_cap_groups[key]["all_prices"].append(it['price'])
-        if it['status'] == '已售出':
-            model_cap_groups[key]["sold_prices"].append(it['price'])
-        elif it['status'] == '販售中':
-            model_cap_groups[key]["active_prices"].append(it['price'])
-        model_cap_groups[key]["items"].append(it)
+            model_cap_groups[key] = grp
+
+        grp["all_prices"].append(it["price"])
+        if it["status"] == "已售出":
+            grp["sold_prices"].append(it["price"])
+            prev = grp["latest_sold"]
+            if not prev or (it["date_str"], it["article_id"]) > (prev["date"], prev["id"]):
+                grp["latest_sold"] = {"price": it["price"], "date": it["date_str"], "id": it["article_id"]}
+        elif it["status"] == "販售中":
+            grp["active_prices"].append(it["price"])
+            prev = grp["latest_active"]
+            if not prev or (it["date_str"], it["article_id"]) > (prev["date"], prev["id"]):
+                grp["latest_active"] = {"price": it["price"], "date": it["date_str"], "id": it["article_id"]}
 
     grouped_stats = []
     for (ser, mod, cap), data in model_cap_groups.items():
@@ -142,16 +176,8 @@ def analyze_category_data(items, series_order, capacity_order):
         total_stat = calculate_stats(data["all_prices"])
         sold_pct = round(sold_stat["count"] / total_stat["count"] * 100, 1) if total_stat["count"] > 0 else 0
 
-        latest_sold = None
-        latest_active = None
-        for it in data["items"]:
-            if it['status'] == '已售出':
-                if not latest_sold or it['date_str'] > latest_sold['date'] or (it['date_str'] == latest_sold['date'] and it['article_id'] > latest_sold.get('id', '')):
-                    latest_sold = {"price": it['price'], "date": it['date_str'], "id": it['article_id']}
-            elif it['status'] == '販售中':
-                if not latest_active or it['date_str'] > latest_active['date'] or (it['date_str'] == latest_active['date'] and it['article_id'] > latest_active.get('id', '')):
-                    latest_active = {"price": it['price'], "date": it['date_str'], "id": it['article_id']}
-
+        latest_sold = data["latest_sold"]
+        latest_active = data["latest_active"]
         price_diff = None
         if latest_active and latest_sold:
             price_diff = latest_active["price"] - latest_sold["price"]
@@ -170,28 +196,28 @@ def analyze_category_data(items, series_order, capacity_order):
             "total_stats": total_stat,
             "latest_sold": latest_sold,
             "latest_active": latest_active,
-            "price_diff": price_diff
+            "price_diff": price_diff,
         })
 
-    def sort_key(x):
-        s_idx = series_order.index(x['series']) if x['series'] in series_order else 99
-        c_idx = capacity_order.index(x['capacity']) if x['capacity'] in capacity_order else 99
-        return (s_idx, x['model'], c_idx)
-    grouped_stats.sort(key=sort_key)
+    series_rank = {s: i for i, s in enumerate(series_order)}
+    cap_rank = {c: i for i, c in enumerate(capacity_order)}
+    grouped_stats.sort(key=lambda x: (series_rank.get(x["series"], 99), x["model"], cap_rank.get(x["capacity"], 99)))
 
-    # Monthly trends
-    monthly_data = {}
+    # Monthly trends over a continuous 24-month window ending at the latest item month (or today)
+    monthly_data = defaultdict(lambda: defaultdict(list))
     for it in sold_items:
-        month = it['date_str'][:7]
-        ser = it['series']
-        if month not in monthly_data:
-            monthly_data[month] = {s: [] for s in series_order}
-        if ser in monthly_data[month]:
-            monthly_data[month][ser].append(it['price'])
+        monthly_data[it["date_str"][:7]][it["series"]].append(it["price"])
 
-    # Continuous 24-month calendar timeline (2024-09 ~ 2026-09)
-    start_y, start_m = 2024, 9
-    end_y, end_m = 2026, 9
+    if latest_date and len(latest_date) >= 7:
+        end_y, end_m = int(latest_date[:4]), int(latest_date[5:7])
+    else:
+        today = datetime.date.today()
+        end_y, end_m = today.year, today.month
+    total_end_months = end_y * 12 + (end_m - 1)
+    total_start_months = total_end_months - 23
+    start_y, start_m = divmod(total_start_months, 12)
+    start_m += 1
+
     continuous_months = []
     cy, cm = start_y, start_m
     while (cy < end_y) or (cy == end_y and cm <= end_m):
@@ -203,21 +229,21 @@ def analyze_category_data(items, series_order, capacity_order):
 
     monthly_trends = {
         "months": continuous_months,
-        "series": {}
+        "series": {
+            ser: [
+                int(round(np.mean(monthly_data[m][ser]))) if monthly_data.get(m, {}).get(ser) else None
+                for m in continuous_months
+            ]
+            for ser in series_order
+        },
     }
-    for ser in series_order:
-        series_prices = []
-        for m in continuous_months:
-            plist = monthly_data.get(m, {}).get(ser, [])
-            avg_p = int(round(np.mean(plist))) if plist else None
-            series_prices.append(avg_p)
-        monthly_trends["series"][ser] = series_prices
 
     return {
         "summary": summary,
         "grouped_stats": grouped_stats,
-        "monthly_trends": monthly_trends
+        "monthly_trends": monthly_trends,
     }
+
 
 def analyze(force_reparse=False):
     database.init_db()
@@ -227,7 +253,6 @@ def analyze(force_reparse=False):
         database.clear_parsed_items()
         database.reset_parsed_status()
 
-    # Check for unparsed raw articles
     unparsed_rows = database.get_unparsed_raw_articles()
     if unparsed_rows:
         total_unparsed = len(unparsed_rows)
@@ -240,15 +265,15 @@ def analyze(force_reparse=False):
             batch_aids = []
             for r in chunk:
                 items = parser.parse_article_html(
-                    article_id=r['article_id'],
-                    url=r['url'],
-                    title=r['title'],
-                    author=r['author'],
-                    timestamp=r['timestamp'],
-                    raw_html=r['raw_html']
+                    article_id=r["article_id"],
+                    url=r["url"],
+                    title=r["title"],
+                    author=r["author"],
+                    timestamp=r["timestamp"],
+                    raw_html=r["raw_html"],
                 )
                 batch_items.extend(items)
-                batch_aids.append(r['article_id'])
+                batch_aids.append(r["article_id"])
 
             if batch_items:
                 database.save_parsed_items(batch_items)
@@ -260,78 +285,74 @@ def analyze(force_reparse=False):
     else:
         print("[*] All raw articles already parsed in local database. Loading cached records...")
 
-    # Load all parsed items directly from database (sub-second fast load)
     all_rows = database.get_all_parsed_items()
     all_items = [dict(r) for r in all_rows]
     flag_price_outliers(all_items)
     print(f"[*] Total valid parsed items in database: {len(all_items)}")
 
-    # Count distinct parsed source articles by device category. Counting titles
-    # with a generic "販售" keyword would mix iPhone and iPad posts together.
-    conn = database.get_connection()
-    c = conn.cursor()
-    c.execute("SELECT COUNT(DISTINCT article_id) FROM parsed_items WHERE device_type = 'iphone'")
-    iphone_total_articles = c.fetchone()[0]
-    c.execute("SELECT COUNT(DISTINCT article_id) FROM parsed_items WHERE device_type = 'ipad_mini'")
-    ipad_total_articles = c.fetchone()[0]
-    c.execute("SELECT COUNT(DISTINCT article_id) FROM parsed_items WHERE device_type = 'ipad_pro'")
-    ipad_pro_total_articles = c.fetchone()[0]
-    conn.close()
+    iphone_items = [it for it in all_items if it["device_type"] == "iphone"]
+    ipad_items = [it for it in all_items if it["device_type"] == "ipad_mini"]
+    ipad_pro_items = [it for it in all_items if it["device_type"] == "ipad_pro"]
 
-    # Separate items by device_type
-    iphone_items = [it for it in all_items if it['device_type'] == 'iphone']
-    ipad_items = [it for it in all_items if it['device_type'] == 'ipad_mini']
-    ipad_pro_items = [it for it in all_items if it['device_type'] == 'ipad_pro']
+    iphone_data = analyze_category_data(
+        iphone_items,
+        ["iPhone 18", "iPhone 17", "iPhone 16", "iPhone 15", "iPhone 14", "iPhone 13"],
+        ["128G", "256G", "512G", "1TB", "2TB", "64G", "未標示"],
+    )
+    iphone_data["summary"]["total_articles"] = len({it["article_id"] for it in iphone_items})
 
-    # Analyze iPhone
-    iphone_series_order = ["iPhone 18", "iPhone 17", "iPhone 16", "iPhone 15", "iPhone 14", "iPhone 13"]
-    iphone_capacity_order = ["128G", "256G", "512G", "1TB", "2TB", "64G", "未標示"]
-    iphone_data = analyze_category_data(iphone_items, iphone_series_order, iphone_capacity_order)
-    iphone_data["summary"]["total_articles"] = iphone_total_articles
+    ipad_data = analyze_category_data(
+        ipad_items,
+        ["iPad mini 8", "iPad mini 7", "iPad mini 6", "iPad mini 5", "iPad mini 4"],
+        ["16G", "32G", "64G", "128G", "256G", "512G", "1TB", "未標示"],
+    )
+    ipad_data["summary"]["total_articles"] = len({it["article_id"] for it in ipad_items})
 
-    # Analyze iPad mini
-    ipad_series_order = ["iPad mini 8", "iPad mini 7", "iPad mini 6", "iPad mini 5", "iPad mini 4"]
-    ipad_capacity_order = ["16G", "32G", "64G", "128G", "256G", "512G", "1TB", "未標示"]
-    ipad_data = analyze_category_data(ipad_items, ipad_series_order, ipad_capacity_order)
-    ipad_data["summary"]["total_articles"] = ipad_total_articles
+    ipad_pro_data = analyze_category_data(
+        ipad_pro_items,
+        ["iPad Pro"],
+        ["64G", "128G", "256G", "512G", "1TB", "2TB", "未標示"],
+    )
+    ipad_pro_data["summary"]["total_articles"] = len({it["article_id"] for it in ipad_pro_items})
 
-    ipad_pro_data = analyze_category_data(ipad_pro_items, ["iPad Pro"], ["64G", "128G", "256G", "512G", "1TB", "2TB", "未標示"])
-    ipad_pro_data["summary"]["total_articles"] = ipad_pro_total_articles
-
-    # Table items
+    article_item_counts = Counter(it["article_id"] for it in all_items)
+    article_item_seen = defaultdict(int)
     table_items = []
     for it in all_items:
-        table_items.append({
-            "id": it['article_id'],
-            "device_type": it['device_type'],
-            "series": it['series'],
-            "model": it['model'],
-            "capacity": it['capacity'],
-            "price": it['price'],
-            "status": it['status'],
-            "location": it['location'],
-            "battery": it['battery'],
-            "warranty": it['warranty'] if ('warranty' in it.keys() and it['warranty']) else "已過保",
-            "date": it['date_str'],
-            "title": it['title'],
-            "url": it['url'],
-            "raw_price": it['raw_price_str'],
-            "quality_score": it.get('quality_score'),
-            "quality_flags": json.loads(it['quality_flags']) if it.get('quality_flags') else [],
-            "market_eligible": it.get('market_eligible', True)
-        })
+        aid = it["article_id"]
+        article_item_seen[aid] += 1
+        entry = {
+            "id": aid,
+            "device_type": it["device_type"],
+            "series": it["series"],
+            "model": it["model"],
+            "capacity": it["capacity"],
+            "price": it["price"],
+            "status": it["status"],
+            "location": it["location"],
+            "battery": it["battery"],
+            "warranty": it["warranty"] if it.get("warranty") else ("-" if it["series"] == "iPad mini 8" else "已過保"),
+            "date": it["date_str"],
+            "title": it["title"],
+            "raw_price": it["raw_price_str"],
+            "quality_score": it.get("quality_score"),
+            "quality_flags": it.get("_flags_list") if "_flags_list" in it else _parse_flags(it.get("quality_flags")),
+            "market_eligible": it.get("market_eligible", True),
+        }
+        if article_item_counts[aid] > 1:
+            entry["item_index"] = f"{article_item_seen[aid]}/{article_item_counts[aid]}"
+        table_items.append(entry)
 
     output_data = {
         "categories": {
             "iphone": iphone_data,
             "ipad_mini": ipad_data,
-            "ipad_pro": ipad_pro_data
+            "ipad_pro": ipad_pro_data,
         },
-        # Top-level fallback for iphone
         "summary": iphone_data["summary"],
         "grouped_stats": iphone_data["grouped_stats"],
         "monthly_trends": iphone_data["monthly_trends"],
-        "items": table_items
+        "items": table_items,
     }
 
     os.makedirs(os.path.dirname(JSON_PATH), exist_ok=True)
@@ -343,14 +364,12 @@ def analyze(force_reparse=False):
         os.path.join(os.path.dirname(__file__), "data", "iphone_data.js"),
         os.path.join(os.path.dirname(__file__), "web", "iphone_data.js"),
     ]:
-        try:
-            with open(js_path, "w", encoding="utf-8") as f:
-                f.write(js_content)
-        except Exception:
-            pass
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_content)
 
     print(f"[OK] Analysis complete! Data exported to: {JSON_PATH}")
     return output_data
+
 
 if __name__ == "__main__":
     import sys
