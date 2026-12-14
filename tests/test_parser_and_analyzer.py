@@ -184,6 +184,227 @@ class TestAnalyzerStats(unittest.TestCase):
         self.assertEqual(cat["summary"]["items_with_price"], 8)
         self.assertEqual(cat["grouped_stats"][0]["sold_stats"]["median"], 2000)
 
+    def test_preserves_list_title_status_from_shift_t_edit(self):
+        html = make_ptt_html(
+            "[販售] 雙北 iPad mini 7 128G 太空灰",
+            "[型號] iPad mini 7\n[規格] WiFi 128G\n[售價] 12000",
+        )
+        res = parser.parse_article_html(
+            "M.1797080704.A.723",
+            "https://www.ptt.cc/bbs/MacShop/M.1797080704.A.723.html",
+            "[販售] 雙北 iPad mini 7 128G 太空灰（暫售）",
+            "jiro1024",
+            1797080704,
+            html,
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["status"], "暫售")
+        self.assertEqual(res[0]["title"], "[販售] 雙北 iPad mini 7 128G 太空灰（暫售）")
+
+    def test_prefers_html_title_when_body_edit_adds_sold_status(self):
+        html = make_ptt_html(
+            "[販售] 雙北 iPad mini 7 128G 太空灰 (已售出)",
+            "[型號] iPad mini 7\n[規格] WiFi 128G\n[售價] 12000",
+        )
+        res = parser.parse_article_html(
+            "M.TEST.A.002",
+            "https://www.ptt.cc/bbs/MacShop/M.TEST.A.002.html",
+            "[販售] 雙北 iPad mini 7 128G 太空灰",
+            "seller01",
+            1797080704,
+            html,
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["status"], "已售出")
+        self.assertEqual(res[0]["title"], "[販售] 雙北 iPad mini 7 128G 太空灰 (已售出)")
+
+
+class TestParserStatusSync(unittest.TestCase):
+    TS = 1796821412
+    URL = "https://www.ptt.cc/bbs/MacShop/M.1796821412.A.368.html"
+
+    def parse_with_titles(self, list_title, html_title, body, aid="M.STATUS.A.001", pushes=None):
+        html = make_ptt_html(html_title, body, pushes=pushes)
+        return parser.parse_article_html(aid, self.URL, list_title, "seller01", self.TS, html)
+
+    def test_equal_rank_prefers_non_truncated_html_title(self):
+        html_title = "[販售] 台北 iPad mini 6 64GB WiFi 太空灰+Apple Pencil 2"
+        list_title = "[販售] 台北 iPad mini 6 64GB WiFi 太空灰+App"
+        res = self.parse_with_titles(
+            list_title,
+            html_title,
+            "[型號] iPad mini 6\n[規格] 64GB WiFi\n[售價] 10000",
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["status"], "販售中")
+        self.assertEqual(res[0]["title"], html_title)
+
+        sold_html = "[販售] 台北 iPhone 16 Pro 256G 沙漠金 (已售出)"
+        sold_list = "[販售] 台北 iPhone 16 Pro 256G 砂漠金 (已售"
+        sold_res = self.parse_with_titles(
+            sold_list,
+            sold_html,
+            "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000",
+        )
+        self.assertEqual(len(sold_res), 1)
+        self.assertEqual(sold_res[0]["status"], "已售出")
+        self.assertEqual(sold_res[0]["title"], sold_html)
+
+    def test_shift_t_higher_rank_wins_even_when_truncated(self):
+        res = self.parse_with_titles(
+            "[販售] 台北 iPhone 17 256G 白(售",
+            "[販售] 台北 iPhone 17 256G 白色",
+            "[型號] iPhone 17\n[規格] 256G\n[售價] 27000",
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["status"], "已售出")
+
+    def test_keeps_non_sales_tag_listings_with_status_or_sale_body_and_drops_other_board_tags(self):
+        sold_no_tag = self.parse_with_titles(
+            "[已售出] 雙北 iPhone 16 Pro 512GB 白",
+            "[已售出] 雙北 iPhone 16 Pro 512GB 白",
+            "[型號] iPhone 16 pro 512GB 白\n[售價] $25,000",
+        )
+        self.assertEqual(len(sold_no_tag), 1)
+        self.assertEqual(sold_no_tag[0]["status"], "已售出")
+        self.assertEqual(sold_no_tag[0]["model"], "iPhone 16 Pro")
+        self.assertEqual(sold_no_tag[0]["capacity"], "512G")
+        self.assertEqual(sold_no_tag[0]["location"], "雙北")
+
+        no_tag_with_blocks = self.parse_with_titles(
+            "竹北 全新 iPhone 17 Pro Max 512GB",
+            "竹北 全新 iPhone 17 Pro Max 512GB",
+            "[型號] iPhone 17 Pro Max 512G\n[售價] 44900",
+        )
+        self.assertEqual(len(no_tag_with_blocks), 1)
+        self.assertEqual(no_tag_with_blocks[0]["status"], "販售中")
+
+        for tag in ("[徵求]", "[公告]", "[問題]", "[討論]", "[心得]", "[情報]", "[新聞]"):
+            with self.subTest(tag=tag):
+                res = self.parse_with_titles(
+                    f"{tag} 台北 iPhone 16 Pro 256G (洽中)",
+                    f"{tag} 台北 iPhone 16 Pro 256G (洽中)",
+                    "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000",
+                )
+                self.assertEqual(res, [])
+
+    def test_body_sold_markers_and_false_positive_guards(self):
+        decorated = self.parse_with_titles(
+            "[販售] 全國 iPhone 13 Pro 128GB",
+            "[販售] 全國 iPhone 13 Pro 128GB",
+            "==== 售出 ====\n[型號] iPhone 13 Pro\n[規格] 128GB\n[售價] $7,000",
+        )
+        self.assertEqual(len(decorated), 1)
+        self.assertEqual(decorated[0]["status"], "已售出")
+        self.assertEqual(decorated[0]["sold_in_body"], 1)
+
+        sold_variants = [
+            "[型號] iPhone 15 128G\n[售價] NT$12,000 已賣出",
+            "[型號] iPhone 17 Pro Max 256G\n[售價] 39200 [停售]",
+            "[型號] iPhone 18 Pro Max 256G\n[售價]售出了",
+        ]
+        for body in sold_variants:
+            with self.subTest(body=body):
+                res = self.parse_with_titles("[販售] 雙北 iPhone", "[販售] 雙北 iPhone", body)
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["status"], "已售出")
+
+        false_positive_cases = [
+            (
+                "[販售] 雙北 iPhone 16 Pro 256G",
+                "[型號] iPhone 16 Pro 256G\n[售價] 18800（未售出，售出會改）\n"
+                "[商品照/補充說明] 換機故售出，售出後不退換，賣出後標題會更改為「售出」，請問賣出了嗎",
+            ),
+            (
+                "[販售] 台北 iPhone 16 Pro 128G 未售出",
+                "[型號] iPhone 16 Pro 128G\n[售價] 27500 未售出",
+            ),
+        ]
+        for title, body in false_positive_cases:
+            with self.subTest(title=title):
+                res = self.parse_with_titles(title, title, body)
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["status"], "販售中")
+
+    def test_multi_item_scoping_and_post_wide_markers(self):
+        scoped = self.parse_with_titles(
+            "[販售] 苗栗 iPhone 15 128G / iPhone 16 256G",
+            "[販售] 苗栗 iPhone 15 128G / iPhone 16 256G",
+            "[型號]\n1. iPhone 15\n2. iPhone 16 （此項售出）\n"
+            "[規格]\n1. 128G\n2. 256G\n"
+            "[售價]\n1. 10500\n2. 21000",
+        )
+        self.assertEqual(len(scoped), 2)
+        self.assertEqual(scoped[0]["status"], "販售中")
+        self.assertEqual(scoped[1]["status"], "已售出")
+
+        # Non-target item's 停售/暫售 must not leak onto target item
+        no_leak_non_target = self.parse_with_titles(
+            "[販售] 台南 iPad Pro M5 / Macbook Pro",
+            "[販售] 台南 iPad Pro M5 / Macbook Pro",
+            "[型號]\n1. iPad Pro\n2. Macbook Pro 停售\n"
+            "[規格]\n1. 13吋 M5 256G Wi-Fi\n2. 14吋 M5 1TB 停售\n"
+            "[售價]\n1. 45000\n2. 50000 停售",
+        )
+        self.assertEqual(len(no_leak_non_target), 1)
+        self.assertEqual(no_leak_non_target[0]["status"], "販售中")
+
+        # Post-wide body markers still mark all items sold
+        for marker_body in (
+            "==== 售出 ====\n[型號]\n1. iPhone 15 128G\n2. iPhone 16 256G\n[售價]\n1. 10500\n2. 21000",
+            "[型號]\n1. iPhone 15 128G\n2. iPhone 16 256G\n[售價]\n1. 10500\n2. 21000\n[商品照/補充說明]\n感謝平台，全部售出",
+        ):
+            with self.subTest(marker_body=marker_body):
+                all_sold = self.parse_with_titles(
+                    "[販售] 雙北 iPhone 15 / 16",
+                    "[販售] 雙北 iPhone 15 / 16",
+                    marker_body,
+                )
+                self.assertEqual([item["status"] for item in all_sold], ["已售出", "已售出"])
+
+    def test_push_status_keywords_and_precedence(self):
+        for push_kw in ("收訂", "已收訂", "收定", "已收定"):
+            with self.subTest(push_kw=push_kw):
+                self.assertEqual(parser.determine_push_status([push_kw]), "暫售")
+
+        self.assertIsNone(parser.determine_push_status(["不收訂金 面交為主"]))
+        self.assertEqual(parser.determine_push_status(["收訂", "被放鳥 續賣"]), "販售中")
+        self.assertEqual(parser.determine_push_status(["已暫訂", "續售"]), "販售中")
+        self.assertEqual(parser.determine_push_status(["已暫訂，未售出會再一一詢問"]), "暫售")
+
+        # Multi-item push scoping
+        self.assertEqual(parser.determine_push_status(["1.已售出 2.收訂"], item_key="1"), "已售出")
+        self.assertEqual(parser.determine_push_status(["1.已售出 2.收訂"], item_key="2"), "暫售")
+
+        # Older 未售出 push must not clobber newer 暫售 or 洽中 from title/body
+        for status_tag, expected in (("（暫售）", "暫售"), ("（洽中）", "洽中")):
+            with self.subTest(status_tag=status_tag):
+                res = self.parse_with_titles(
+                    f"[販售] 桃園 iPhone 14 Pro 128G {status_tag}",
+                    "[販售] 桃園 iPhone 14 Pro 128G",
+                    "[型號] iPhone 14 Pro\n[規格] 128G\n[售價] 9500",
+                    pushes=[("seller01", "未售出 來信請直接約時間")],
+                )
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["status"], expected)
+
+        # 收訂 push upgrades active listing to 暫售; 續賣 keeps active listing 販售中
+        reserved_by_push = self.parse_with_titles(
+            "[販售] 桃園 iPhone 14 Pro 128G",
+            "[販售] 桃園 iPhone 14 Pro 128G",
+            "[型號] iPhone 14 Pro\n[規格] 128G\n[售價] 9500",
+            pushes=[("seller01", "收訂")],
+        )
+        self.assertEqual(reserved_by_push[0]["status"], "暫售")
+
+        resumed_by_push = self.parse_with_titles(
+            "[販售] 台北 iPad mini 6 64GB",
+            "[販售] 台北 iPad mini 6 64GB",
+            "[型號] iPad mini 6\n[規格] 64GB WiFi\n[售價] 10000",
+            pushes=[("seller01", "收訂"), ("seller01", "被放鳥 續賣")],
+        )
+        self.assertEqual(resumed_by_push[0]["status"], "販售中")
+
 
 if __name__ == "__main__":
     unittest.main()

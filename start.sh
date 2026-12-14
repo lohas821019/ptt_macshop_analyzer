@@ -1,1 +1,1 @@
-python run.py --serve-only
+python3 run.py --serve-only

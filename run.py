@@ -49,12 +49,15 @@ class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
         params = urllib.parse.parse_qs(parsed.query)
         try:
             days = float(params.get('days', ['3'])[0])
+            if not (days > 0):
+                days = 3.0
         except (ValueError, IndexError):
             days = 3.0
+        default_refresh = max(int(days), 30)
         try:
-            refresh_days = max(int(params.get('refresh_days', [max(int(days), 30)])[0]), 1)
+            refresh_days = max(int(params.get('refresh_days', [default_refresh])[0]), 1)
         except (ValueError, IndexError):
-            refresh_days = max(int(days), 30)
+            refresh_days = default_refresh
 
         if not _update_lock.acquire(blocking=False):
             self.send_response(409)
@@ -128,7 +131,7 @@ def main():
     parser.add_argument("--port", type=int, default=8000, help="Local server port (default: 8000)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open browser automatically")
     parser.add_argument("--refresh-days", type=int, default=30,
-        help="Re-fetch non-sold articles posted within this many days to detect post-edit status changes (default: 30)")
+        help="Scan board index and re-fetch non-sold articles within this many days to detect status changes (default: 30)")
     parser.add_argument("--skip-refresh", action="store_true",
         help="Skip the stale status refresh step")
 
@@ -153,8 +156,9 @@ def main():
             crawler.crawl_all(years=args.years, days=args.days, max_pages=args.max_pages, max_workers=args.workers, full_scan=args.full)
 
     if not args.serve_only and not args.skip_crawl and not args.skip_refresh:
-        print(f"\n[*] Refreshing status for recent non-sold articles (past {args.refresh_days} days)...")
-        crawler.refresh_stale_statuses(max_age_days=args.refresh_days, max_workers=args.workers)
+        refresh_days = max(args.refresh_days, 1)
+        print(f"\n[*] Refreshing status for recent non-sold articles (past {refresh_days} days)...")
+        crawler.refresh_stale_statuses(max_age_days=refresh_days, max_workers=args.workers)
 
     if not args.serve_only:
         print("\n[*] Running statistical analysis & JSON generation...")

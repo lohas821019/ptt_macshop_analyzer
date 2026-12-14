@@ -5,6 +5,9 @@
 const SPARSE_SAMPLE_THRESHOLD = 5;
 const PAGE_SIZE = 15;
 const FAVORITES_STORAGE_KEY = 'ptt_macshop_favorites_v1';
+const VALID_DATE_PRESETS = new Set(['all', '1y', '6m', '90d', '30d', '3d']);
+const UNAVAILABLE_FAVORITE_STATUS = '已下架';
+const UNAVAILABLE_STATUSES = new Set(['已下架', '已刪除', '已刪文']);
 
 // Global state
 let rawData = null;
@@ -210,8 +213,19 @@ function formatDate(d) {
 // Date Range Management
 // ==========================================
 
+function clampDateRange(startDate, endDate) {
+  let start = startDate || globalMinDate;
+  let end = endDate || globalMaxDate;
+  if (start < globalMinDate) start = globalMinDate;
+  if (start > globalMaxDate) start = globalMaxDate;
+  if (end < globalMinDate) end = globalMinDate;
+  if (end > globalMaxDate) end = globalMaxDate;
+  if (start > end) end = start;
+  return { startDate: start, endDate: end };
+}
+
 function calculatePresetDates(preset) {
-  if (preset === 'all') {
+  if (!VALID_DATE_PRESETS.has(preset) || preset === 'all') {
     return { startDate: globalMinDate, endDate: globalMaxDate };
   }
   const maxD = new Date(`${globalMaxDate}T00:00:00`);
@@ -224,12 +238,14 @@ function calculatePresetDates(preset) {
 
   const minD = new Date(`${globalMinDate}T00:00:00`);
   if (startD < minD) startD = minD;
+  if (startD > maxD) startD = maxD;
   return { startDate: formatDate(startD), endDate: globalMaxDate };
 }
 
 function setDatePreset(preset) {
-  currentDateRange.preset = preset;
-  const range = calculatePresetDates(preset);
+  const normalizedPreset = VALID_DATE_PRESETS.has(preset) ? preset : 'all';
+  currentDateRange.preset = normalizedPreset;
+  const range = calculatePresetDates(normalizedPreset);
   currentDateRange.startDate = range.startDate;
   currentDateRange.endDate = range.endDate;
   syncDateControls();
@@ -239,15 +255,10 @@ function setDatePreset(preset) {
 function onCustomDateChange() {
   const startEl = document.getElementById('date-start');
   const endEl = document.getElementById('date-end');
-  let sVal = startEl?.value || globalMinDate;
-  let eVal = endEl?.value || globalMaxDate;
-  if (sVal > eVal) {
-    eVal = sVal;
-    if (endEl) endEl.value = eVal;
-  }
+  const clamped = clampDateRange(startEl?.value || globalMinDate, endEl?.value || globalMaxDate);
   currentDateRange.preset = 'custom';
-  currentDateRange.startDate = sVal;
-  currentDateRange.endDate = eVal;
+  currentDateRange.startDate = clamped.startDate;
+  currentDateRange.endDate = clamped.endDate;
   syncDateControls();
   refreshActiveView();
 }
@@ -669,7 +680,6 @@ async function updateRecentData(days = 3) {
     if (result.success) {
       alert(`✅ ${result.message}\n資料已重新統計並同步至儀表板！`);
       await loadData(true);
-      setDatePreset('3d');
     } else {
       alert(`⚠️ 更新未完成：${result.message || '未知錯誤'}`);
     }
@@ -687,14 +697,27 @@ async function updateRecentData(days = 3) {
 
 function initDataRange() {
   if (rawData && rawData.items && rawData.items.length > 0) {
-    const dates = rawData.items.map(it => it.date).filter(Boolean);
+    const dates = rawData.items
+      .map(it => it.date)
+      .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
     if (dates.length > 0) {
       globalMinDate = dates.reduce((min, d) => (d < min ? d : min), dates[0]);
       globalMaxDate = dates.reduce((max, d) => (d > max ? d : max), dates[0]);
-      currentDateRange.startDate = globalMinDate;
-      currentDateRange.endDate = globalMaxDate;
     }
   }
+
+  if (currentDateRange.preset === 'custom') {
+    const clamped = clampDateRange(currentDateRange.startDate, currentDateRange.endDate);
+    currentDateRange.startDate = clamped.startDate;
+    currentDateRange.endDate = clamped.endDate;
+  } else {
+    const preset = VALID_DATE_PRESETS.has(currentDateRange.preset) ? currentDateRange.preset : 'all';
+    currentDateRange.preset = preset;
+    const range = calculatePresetDates(preset);
+    currentDateRange.startDate = range.startDate;
+    currentDateRange.endDate = range.endDate;
+  }
+
   syncDateControls();
 }
 
@@ -919,10 +942,8 @@ function switchCategory(cat) {
   currentChartSeries = cat === 'ipad_pro' ? (ipadProChips[0] || 'ALL') : 'ALL';
   currentChartSize = 'ALL';
 
-  currentFilters = { series: 'ALL', model: 'ALL', capacity: 'ALL', status: 'ALL', quality: 'ALL', keyword: '' };
+  resetStandardFilterControls();
   selectedSummaryRowKey = null;
-  const kwEl = document.getElementById('filter-keyword');
-  if (kwEl) kwEl.value = '';
   const calcModelEl = document.getElementById('calc-model');
   const calcCapEl = document.getElementById('calc-capacity');
   if (calcModelEl) calcModelEl.innerHTML = '';
@@ -2465,15 +2486,23 @@ function setSeriesFilter(series, autoApply = true) {
   if (autoApply) applyFilters();
 }
 
-function resetAllFilters() {
-  currentFilters.series = 'ALL';
-  onlyBargain = false;
-  const bargainBtn = document.getElementById('btn-toggle-bargain');
-  const bargainText = document.getElementById('bargain-btn-text');
-  if (bargainBtn) {
-    bargainBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold transition';
+function syncBargainToggleUI() {
+  const btn = document.getElementById('btn-toggle-bargain');
+  const text = document.getElementById('bargain-btn-text');
+  if (!btn) return;
+  if (onlyBargain) {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400 bg-emerald-500/30 text-emerald-200 shadow-lg shadow-emerald-950/50 text-xs font-bold transition';
+    if (text) text.textContent = '🔥 只看超值撿漏好康 (啟用中)';
+  } else {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold transition';
+    if (text) text.textContent = '🔥 只看超值撿漏好康 (低於行情)';
   }
-  if (bargainText) bargainText.textContent = '🔥 只看超值撿漏好康 (低於行情)';
+}
+
+function resetStandardFilterControls() {
+  currentFilters = { series: 'ALL', model: 'ALL', capacity: 'ALL', status: 'ALL', quality: 'ALL', keyword: '' };
+  onlyBargain = false;
+  syncBargainToggleUI();
 
   document.querySelectorAll('#series-badges .badge-btn').forEach(btn => {
     btn.className = btn.getAttribute('data-val') === 'ALL'
@@ -2488,6 +2517,10 @@ function resetAllFilters() {
   });
   const kwInput = document.getElementById('filter-keyword');
   if (kwInput) kwInput.value = '';
+}
+
+function resetAllFilters() {
+  resetStandardFilterControls();
 
   document.querySelectorAll('#summary-tbody tr').forEach(r => {
     r.classList.remove('bg-sky-950/60', 'border-l-4', 'border-sky-400');
@@ -2498,17 +2531,7 @@ function resetAllFilters() {
 
 function toggleBargainFilter() {
   onlyBargain = !onlyBargain;
-  const btn = document.getElementById('btn-toggle-bargain');
-  const text = document.getElementById('bargain-btn-text');
-  if (btn) {
-    if (onlyBargain) {
-      btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400 bg-emerald-500/30 text-emerald-200 shadow-lg shadow-emerald-950/50 text-xs font-bold transition';
-      if (text) text.textContent = '🔥 只看超值撿漏好康 (啟用中)';
-    } else {
-      btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold transition';
-      if (text) text.textContent = '🔥 只看超值撿漏好康 (低於行情)';
-    }
-  }
+  syncBargainToggleUI();
   applyFilters();
 }
 
@@ -2710,6 +2733,31 @@ function sortItems() {
   });
 }
 
+function getStatusDisplayMeta(status, isUnavailable = false) {
+  if (isUnavailable || UNAVAILABLE_STATUSES.has(status)) {
+    return {
+      badgeClass: 'bg-slate-700/70 text-slate-300 border border-slate-600/80',
+      priceClass: 'text-slate-400 font-medium'
+    };
+  }
+  if (status === '已售出') {
+    return { badgeClass: 'badge-sold', priceClass: 'price-sold' };
+  }
+  if (status === '暫售') {
+    return { badgeClass: 'badge-reserved', priceClass: 'text-amber-400 font-bold' };
+  }
+  if (status === '洽中') {
+    return { badgeClass: 'badge-pending', priceClass: 'text-purple-400 font-bold' };
+  }
+  if (status === '販售中') {
+    return { badgeClass: 'badge-active', priceClass: 'price-active' };
+  }
+  return {
+    badgeClass: 'bg-slate-700/70 text-slate-300 border border-slate-600/80',
+    priceClass: 'text-slate-400 font-medium'
+  };
+}
+
 function renderArticlesTable() {
   const total = filteredItems.length;
   document.getElementById('filtered-count').textContent = total.toLocaleString();
@@ -2752,18 +2800,7 @@ function renderArticlesTable() {
     const favKey = getFavKey(item);
     const isFav = Boolean(favMap[favKey]);
 
-    let badgeClass = 'badge-active';
-    let priceClass = 'price-active';
-    if (item.status === '已售出') {
-      badgeClass = 'badge-sold';
-      priceClass = 'price-sold';
-    } else if (item.status === '暫售') {
-      badgeClass = 'badge-reserved';
-      priceClass = 'text-amber-400 font-bold';
-    } else if (item.status === '洽中') {
-      badgeClass = 'badge-pending';
-      priceClass = 'text-purple-400 font-bold';
-    }
+    const { badgeClass, priceClass } = getStatusDisplayMeta(item.status);
 
     const isEligible = isMarketEligibleItem(item, activeCategory);
     let statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold ${badgeClass}">${escapeHtml(item.status || '未知')}</span>`;
@@ -3578,6 +3615,20 @@ function updateFavoritesBadge() {
   badge.textContent = count.toLocaleString();
 }
 
+function getFavoriteEffectiveStatus(fav) {
+  if (!fav) return '未知';
+  if (fav.missingInDataset) {
+    const st = fav.currentStatus || '';
+    return UNAVAILABLE_STATUSES.has(st) ? st : UNAVAILABLE_FAVORITE_STATUS;
+  }
+  return fav.currentStatus || fav.initialStatus || '未知';
+}
+
+function isFavoriteUnavailable(fav) {
+  if (!fav) return false;
+  return Boolean(fav.missingInDataset) || UNAVAILABLE_STATUSES.has(getFavoriteEffectiveStatus(fav));
+}
+
 function syncFavoritesWithDataset() {
   const favMap = loadFavorites();
   const keys = Object.keys(favMap);
@@ -3605,7 +3656,7 @@ function syncFavoritesWithDataset() {
       fav.currentPrice = item.price ?? null;
       fav.currentStatus = item.status || '';
       fav.priceChanged = fav.currentPrice !== fav.lastSeenPrice;
-      fav.statusChanged = fav.currentStatus !== fav.lastSeenStatus;
+      fav.statusChanged = fav.currentStatus !== (fav.lastSeenStatus ?? '');
       fav.missingInDataset = false;
       fav.url = getItemUrl(item);
       if (item.title) fav.title = item.title;
@@ -3615,6 +3666,8 @@ function syncFavoritesWithDataset() {
       if (item.warranty !== undefined) fav.warranty = item.warranty || '';
     } else {
       fav.missingInDataset = true;
+      fav.currentStatus = UNAVAILABLE_FAVORITE_STATUS;
+      fav.statusChanged = fav.currentStatus !== (fav.lastSeenStatus ?? '');
     }
   });
 
@@ -3751,7 +3804,7 @@ function markAllFavoritesSeen() {
     const fav = favMap[k];
     if (!fav) return;
     fav.lastSeenPrice = fav.currentPrice ?? null;
-    fav.lastSeenStatus = fav.currentStatus || '';
+    fav.lastSeenStatus = getFavoriteEffectiveStatus(fav);
     fav.priceChanged = false;
     fav.statusChanged = false;
   });
@@ -3785,7 +3838,7 @@ function renderFavoritesView() {
   const dropEl = document.getElementById('fav-kpi-price-drop');
   const changedEl = document.getElementById('fav-kpi-status-changed');
 
-  const activeCount = allFavs.filter(f => (f.currentStatus || f.initialStatus) === '販售中').length;
+  const activeCount = allFavs.filter(f => !isFavoriteUnavailable(f) && getFavoriteEffectiveStatus(f) === '販售中').length;
   const dropCount = allFavs.filter(f => isFavoritePriceDropOrTargetHit(f)).length;
   const changedCount = allFavs.filter(f => Boolean(f.priceChanged || f.statusChanged)).length;
 
@@ -3800,9 +3853,14 @@ function renderFavoritesView() {
   const sortOrder = document.getElementById('fav-sort-order')?.value || 'added_desc';
 
   let filtered = allFavs.filter(fav => {
-    const curStatus = fav.currentStatus || fav.initialStatus || '';
+    const curStatus = getFavoriteEffectiveStatus(fav);
+    const unavailable = isFavoriteUnavailable(fav);
     if (statusFilter === 'CHANGED') {
       if (!fav.priceChanged && !fav.statusChanged) return false;
+    } else if (statusFilter === 'UNAVAILABLE' || statusFilter === UNAVAILABLE_FAVORITE_STATUS) {
+      if (!unavailable) return false;
+    } else if (statusFilter === '販售中') {
+      if (unavailable || curStatus !== '販售中') return false;
     } else if (statusFilter !== 'ALL' && curStatus !== statusFilter) {
       return false;
     }
@@ -3866,22 +3924,12 @@ function renderFavoritesView() {
   filtered.forEach(fav => {
     const favKey = fav.key || getFavKey(fav);
     const escapedKey = escapeHtml(favKey);
-    const curStatus = fav.currentStatus || fav.initialStatus || '未知';
+    const curStatus = getFavoriteEffectiveStatus(fav);
+    const unavailable = isFavoriteUnavailable(fav);
     const curPrice = fav.currentPrice;
     const initPrice = fav.initialPrice;
 
-    let badgeClass = 'badge-active';
-    let priceClass = 'price-active';
-    if (curStatus === '已售出') {
-      badgeClass = 'badge-sold';
-      priceClass = 'price-sold';
-    } else if (curStatus === '暫售') {
-      badgeClass = 'badge-reserved';
-      priceClass = 'text-amber-400 font-bold';
-    } else if (curStatus === '洽中') {
-      badgeClass = 'badge-pending';
-      priceClass = 'text-purple-400 font-bold';
-    }
+    const { badgeClass, priceClass } = getStatusDisplayMeta(curStatus, unavailable);
 
     let changeBadgesHtml = '';
     if (fav.priceChanged) {
@@ -3891,7 +3939,7 @@ function renderFavoritesView() {
       changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 whitespace-nowrap">狀態變動</span>`;
     }
     if (fav.missingInDataset) {
-      changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-700/70 text-slate-300 border border-slate-600 whitespace-nowrap" title="目前資料集中未包含此筆貼文">不在目前資料集</span>`;
+      changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap" title="此貼文已從目前資料集中移除（可能已刪文、404 或編輯為非販售文）">不在目前資料集</span>`;
     }
 
     const priceText = curPrice !== null && curPrice !== undefined

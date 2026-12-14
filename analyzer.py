@@ -7,6 +7,10 @@ import database
 import parser
 
 JSON_PATH = os.path.join(os.path.dirname(__file__), "data", "iphone_data.json")
+JS_EXPORT_PATHS = [
+    os.path.join(os.path.dirname(__file__), "data", "iphone_data.js"),
+    os.path.join(os.path.dirname(__file__), "web", "iphone_data.js"),
+]
 
 EXCLUDED_QUALITY_FLAGS = frozenset({
     "價格欄含多個金額",
@@ -275,6 +279,7 @@ def analyze(force_reparse=False):
                 batch_items.extend(items)
                 batch_aids.append(r["article_id"])
 
+            database.clear_parsed_items_for_articles(batch_aids)
             if batch_items:
                 database.save_parsed_items(batch_items)
                 total_saved += len(batch_items)
@@ -360,10 +365,8 @@ def analyze(force_reparse=False):
         json.dump(output_data, f, ensure_ascii=False, indent=2)
 
     js_content = f"window.IPHONE_DATA = {json.dumps(output_data, ensure_ascii=False)};"
-    for js_path in [
-        os.path.join(os.path.dirname(__file__), "data", "iphone_data.js"),
-        os.path.join(os.path.dirname(__file__), "web", "iphone_data.js"),
-    ]:
+    for js_path in JS_EXPORT_PATHS:
+        os.makedirs(os.path.dirname(js_path), exist_ok=True)
         with open(js_path, "w", encoding="utf-8") as f:
             f.write(js_content)
 

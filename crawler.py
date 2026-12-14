@@ -6,10 +6,11 @@ import datetime
 import concurrent.futures
 import threading
 import html as html_lib
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urljoin
 import database
 
 BASE_URL = "https://www.ptt.cc"
+BOARD_INDEX_URL = "https://www.ptt.cc/bbs/MacShop/index.html"
 SEARCH_URL = "https://www.ptt.cc/bbs/MacShop/search"
 
 SERIES_QUERIES = [
@@ -46,47 +47,92 @@ def fetch_search_page(session, query, page=1):
         print(f"Error fetching search page {url}: {e}")
     return None
 
+def _parse_rent_entry(rent):
+    title_tag = rent.select_one('.title a')
+    if not title_tag:
+        return None
+    title = title_tag.text.strip()
+    href = title_tag.get('href', '')
+    author_tag = rent.select_one('.meta .author')
+    author = author_tag.text.strip() if author_tag else ""
+
+    # Check URL pattern M.<timestamp>.A.<hash>.html
+    m = re.search(r'M\.(\d+)\.A\.([0-9A-Fa-f]+)', href)
+    if not m:
+        return None
+    ts = int(m.group(1))
+    article_id = f"M.{m.group(1)}.A.{m.group(2)}"
+    full_url = urljoin(BOARD_INDEX_URL, href)
+
+    return {
+        "article_id": article_id,
+        "url": full_url,
+        "title": title,
+        "author": author,
+        "timestamp": ts,
+    }
+
+
 def extract_search_entries(html):
     soup = bs4.BeautifulSoup(html, 'lxml')
     entries = []
     for rent in soup.select('.r-ent'):
-        title_tag = rent.select_one('.title a')
-        if not title_tag:
-            continue
-        title = title_tag.text.strip()
-        href = title_tag.get('href', '')
-        author_tag = rent.select_one('.meta .author')
-        author = author_tag.text.strip() if author_tag else ""
-        
-        # Check URL pattern M.<timestamp>.A.<hash>.html
-        m = re.search(r'M\.(\d+)\.A\.([0-9A-Fa-f]+)', href)
-        if not m:
-            continue
-        ts = int(m.group(1))
-        article_id = f"M.{m.group(1)}.A.{m.group(2)}"
-        full_url = f"{BASE_URL}{href}"
-        
-        entries.append({
-            "article_id": article_id,
-            "url": full_url,
-            "title": title,
-            "author": author,
-            "timestamp": ts,
-        })
+        entry = _parse_rent_entry(rent)
+        if entry:
+            entries.append(entry)
     return entries
 
-def fetch_article_html(session, url):
-    for attempt in range(3):
+
+def parse_board_index_page(html, current_url=BOARD_INDEX_URL):
+    """
+    Parse a PTT board index page into (entries, prev_url).
+    Stops at `.r-list-sep` so pinned posts below the separator are excluded
+    and do not distort timestamp cutoffs.
+    """
+    soup = bs4.BeautifulSoup(html, 'lxml')
+    container = soup.select_one('.r-list-container') or soup
+    entries = []
+    for el in container.select('.r-ent, .r-list-sep'):
+        if 'r-list-sep' in (el.get('class') or []):
+            break
+        entry = _parse_rent_entry(el)
+        if entry:
+            entries.append(entry)
+
+    prev_url = None
+    for a in soup.select('.btn-group-paging a'):
+        if '上頁' in a.text:
+            href = a.get('href')
+            classes = a.get('class') or []
+            if href and not href.startswith('#') and 'disabled' not in classes:
+                prev_url = urljoin(current_url, href)
+            break
+
+    return entries, prev_url
+
+
+def _get_html_with_retries(session, url, not_found_value=None):
+    for _ in range(3):
         try:
             r = session.get(url, timeout=10)
             if r.status_code == 200:
                 return r.text
-            elif r.status_code == 404:
-                return ""  # Cached deleted/not-found article
+            if r.status_code in (404, 410):
+                return not_found_value
             time.sleep(0.5)
         except Exception:
             time.sleep(1)
     return None
+
+
+def fetch_article_html(session, url):
+    """Fetch article HTML; returns '' on 404/410 so deleted posts are cleared, or None on transient failure."""
+    return _get_html_with_retries(session, url, not_found_value="")
+
+
+def fetch_board_index_page(session, url):
+    """Fetch a board index page; returns None on 404 or repeated failure."""
+    return _get_html_with_retries(session, url, not_found_value=None)
 
 def crawl_series(query, years=2, days=None, max_pages=None, max_workers=5, full_scan=False):
     """
@@ -111,6 +157,7 @@ def crawl_series(query, years=2, days=None, max_pages=None, max_workers=5, full_
     page = 1
     total_found = 0
     to_fetch = []
+    title_updates = {}
     reached_cutoff = False
     consecutive_existing = 0
     consecutive_cached_pages = 0
@@ -132,6 +179,12 @@ def crawl_series(query, years=2, days=None, max_pages=None, max_workers=5, full_
         sales_entries = [e for e in entries if re.search(r'\[\s*販售.*?\]|【\s*販售.*?】', e['title'])]
         oldest_on_page = min(e['timestamp'] for e in entries) if entries else cutoff_ts
         oldest_dt = datetime.datetime.fromtimestamp(oldest_on_page).strftime("%Y-%m-%d")
+
+        # Sync list titles for already-cached articles (catches Shift+T edits such as
+        # '[已售出] ...' or '...(暫售)' even when the [販售] tag was replaced).
+        for entry in entries:
+            if entry['article_id'] in existing_ids:
+                title_updates.setdefault(entry['article_id'], entry['title'])
 
         new_on_page = 0
         for entry in sales_entries:
@@ -169,6 +222,11 @@ def crawl_series(query, years=2, days=None, max_pages=None, max_workers=5, full_
 
         page += 1
         time.sleep(0.2)
+
+    if title_updates:
+        updated_titles = database.batch_update_list_titles(title_updates)
+        if updated_titles:
+            print(f"[*] [{query}] Updated {updated_titles} cached article title(s) from search index.")
 
     print(f"[*] [{query}] Search index completed: {total_found} articles checked.")
     print(f"[*] Newly found articles needing download: {len(to_fetch)}")
@@ -252,13 +310,72 @@ def extract_html_title(raw_html):
     cleaned = html_lib.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip()
     return cleaned or None
 
+def sync_board_index_titles(max_age_days=30, existing_ids=None, session=None):
+    """
+    Scan /bbs/MacShop/index.html backwards down indexN.html until non-pinned
+    entries are older than cutoff_ts - 86400, syncing Shift+T list-title edits
+    for articles already cached in raw_articles.
+    """
+    if existing_ids is None:
+        existing_ids = database.get_existing_article_ids()
+    if not existing_ids:
+        return 0
+
+    cutoff_ts = int(time.time() - max_age_days * 86400)
+    scan_cutoff_ts = cutoff_ts - 86400
+    session = session or create_session()
+
+    current_url = BOARD_INDEX_URL
+    visited_urls = set()
+    title_map = {}
+    pages_scanned = 0
+    consecutive_empty = 0
+
+    print(f"[*] Scanning MacShop board index for Shift+T title updates (past {max_age_days} days)...")
+    while current_url and current_url not in visited_urls:
+        visited_urls.add(current_url)
+        html = fetch_board_index_page(session, current_url)
+        if not html:
+            break
+
+        pages_scanned += 1
+        entries, prev_url = parse_board_index_page(html, current_url=current_url)
+        if entries:
+            consecutive_empty = 0
+            for entry in entries:
+                aid = entry['article_id']
+                if aid in existing_ids:
+                    title_map.setdefault(aid, entry['title'])
+            newest_on_page = max(e['timestamp'] for e in entries)
+            if newest_on_page < scan_cutoff_ts:
+                break
+        else:
+            consecutive_empty += 1
+            if consecutive_empty >= 5:
+                break
+
+        current_url = prev_url
+
+    changed = database.batch_update_list_titles(title_map) if title_map else 0
+    print(
+        f"[*] Board index scan checked {pages_scanned} page(s), "
+        f"matched {len(title_map)} cached article(s), updated {changed} title(s)."
+    )
+    return changed
+
+
 def refresh_stale_statuses(max_age_days=30, max_workers=8):
     """
-    Re-fetches HTML for recently listed, non-sold articles to capture
-    post-listing edits or author push comments (e.g., seller comments '已售出').
+    First scan MacShop board index pages to sync Shift+T list titles for cached
+    articles, then re-fetch HTML for recently listed, non-sold articles to
+    capture body edits, push comments, or 404 deletions.
     Only articles within the past `max_age_days` days are checked.
     """
     database.init_db()
+    existing_ids = database.get_existing_article_ids()
+    if existing_ids:
+        sync_board_index_titles(max_age_days=max_age_days, existing_ids=existing_ids)
+
     stale = database.get_stale_articles(max_age_days=max_age_days)
     if not stale:
         print(f"[*] No stale articles to refresh (past {max_age_days} days, non-sold).")
@@ -279,7 +396,9 @@ def refresh_stale_statuses(max_age_days=30, max_workers=8):
         s = get_session()
         raw_html = fetch_article_html(s, row['url'])
         if raw_html is not None:
-            return (row['article_id'], raw_html, extract_html_title(raw_html))
+            # Keep raw_articles.title (list title) intact so Shift+T statuses aren't
+            # overwritten by an unedited HTML metaline title.
+            return (row['article_id'], raw_html, None)
         return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:

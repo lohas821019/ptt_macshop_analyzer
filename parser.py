@@ -87,9 +87,35 @@ VALID_MODEL_CAPACITIES = {
 SOLD_KEYWORDS = [
     "已售出", "（已售出）", "(已售出)", "[已售出]", "【已售出】",
     "已售", "（已售）", "(已售)", "[已售]", "【已售】",
-    "售出", "（售出）", "(售出)", "[售出]", "【售出】",
-    "己售出", "己售", "已賣出",
+    "售出了", "售出", "（售出）", "(售出)", "[售出]", "【售出】",
+    "己售出", "己售",
+    "已賣出", "（已賣出）", "(已賣出)", "[已賣出]", "【已賣出】",
+    "賣出了", "賣出", "（賣出）", "(賣出)", "[賣出]", "【賣出】",
+    "已經售出", "已經賣出",
+    "已停售", "停售了", "停售", "（停售）", "(停售)", "[停售]", "【停售】",
 ]
+
+# Sold phrases safe to match anywhere in article body outside negated/policy clauses
+EXPLICIT_BODY_SOLD_KEYWORDS = [
+    "已售出", "已售", "己售出", "己售",
+    "已賣出", "已經售出", "已經賣出",
+    "售出了", "賣出了", "停售了",
+    "已停售", "停售",
+    "全數售出", "全部售出", "皆已售出", "皆售出", "全售出", "全數已售", "全部已售",
+    "全部賣出", "全數賣出", "皆已賣出", "皆賣出",
+    "本篇停售", "全部停售", "全數停售", "皆停售", "全部已停售",
+    "此項售出",
+]
+
+POST_WIDE_SOLD_KEYWORDS = (
+    "全部售出", "全數售出", "皆已售出", "皆售出", "全售出", "全數已售", "全部已售",
+    "全部賣出", "全數賣出", "皆已賣出", "皆賣出",
+    "本篇停售", "全部停售", "全數停售", "皆停售", "全部已停售",
+)
+POST_WIDE_RESERVED_KEYWORDS = ("全部暫售", "全數暫售", "皆已暫售", "皆暫售", "全部保留", "全數保留")
+POST_WIDE_PENDING_KEYWORDS = ("全部洽中", "全數洽中", "皆洽中")
+
+STATUS_RANK = {"販售中": 0, "洽中": 1, "暫售": 2, "已售出": 3}
 
 RESERVED_KEYWORDS = [
     "暫售", "（暫售）", "(暫售)", "[暫售]", "【暫售】",
@@ -132,6 +158,50 @@ ACCESSORY_KEYWORDS = [
 # Pre-compiled patterns
 SALES_TAG_RE = re.compile(r"\[\s*販售.*?\]|【\s*販售.*?】")
 REPEATED_SALES_TAG_RE = re.compile(r"^(?:\[\s*販售[^\]]*\]|【\s*販售[^】]*】|\s)+")
+OTHER_BOARD_TAG_RE = re.compile(
+    r"[\[［【]\s*(?:徵求|公告|問題|討論|心得|情報|新聞)(?:[/／][^\]］】]*)?\s*[\]］】]"
+)
+SALE_BODY_MODEL_TAG_RE = re.compile(r"[\[［【]\s*型號\s*[\]］】]")
+SALE_BODY_PRICE_TAG_RE = re.compile(r"[\[［【]\s*(?:售價|價格|欲售價格)\s*[\]］】]")
+
+BRACKETED_SOLD_RE = re.compile(
+    r"[\(（\[【［]\s*(?:全數|全部|此項|本項|該項|已|已經)?(?:售出|賣出|停售)了?(?:\s*[\)）\]】］]|$)"
+)
+def _standalone_status_re(words_pat):
+    return re.compile(
+        rf"(?m)^[\s=＝\-—~～*＊★☆•·\[\]［］【】\(\)（）]*(?:全數|全部|皆已?|已|商品)?(?:{words_pat})了?[\s=＝\-—~～*＊★☆！!。.~～\]］】\)）]*$"
+    )
+
+
+def _decorated_status_re(words_pat):
+    return re.compile(
+        rf"(?m)^(?:[=＝\-—~～*＊★☆]\s*){{2,}}(?:全數|全部|皆已?|已|商品)?(?:{words_pat})了?(?:\s*[=＝\-—~～*＊★☆]){{2,}}[！!。.~～\s]*$"
+    )
+
+
+def _section_sold_re(tag_pat):
+    return re.compile(
+        rf"(?m)^[\[［【]\s*{tag_pat}\s*[\]］】]\s*[:：\-]?\s*(?:已|已經)?(?:售出|賣出|停售)了?[！!。.~～\s]*$"
+    )
+
+
+STANDALONE_BODY_SOLD_RE = _standalone_status_re(r"售出|賣出|停售")
+STANDALONE_BODY_RESERVED_RE = _standalone_status_re(r"暫售中|已暫售|暫售|保留中|暫保留")
+STANDALONE_BODY_PENDING_RE = _standalone_status_re(r"已洽中|洽中|面交中")
+DECORATED_BODY_SOLD_RE = _decorated_status_re(r"售出|賣出|停售")
+DECORATED_BODY_RESERVED_RE = _decorated_status_re(r"暫售中|已暫售|暫售|保留中|暫保留")
+DECORATED_BODY_PENDING_RE = _decorated_status_re(r"已洽中|洽中|面交中")
+SECTION_SOLD_RE = _section_sold_re(r"[^\[\]［］【】\n\r]{1,15}")
+POST_WIDE_SECTION_SOLD_RE = _section_sold_re(r"(?:連絡方式|聯絡方式|交易方式/地點|交易方式|交易地點)")
+TRAILING_ITEM_SOLD_RE = re.compile(
+    r"(?m)(?:^|[\s\-—~～=＝*＊★☆/／:：,，\d元])(?:全數|全部|皆已?|此項|已|已經)?(?:售出|賣出|停售)了?[\s=＝\-—~～*＊★☆！!。.~～\]］】\)）]*$"
+)
+TAGGED_FIELD_TRAILING_SOLD_RE = re.compile(
+    r"(?m)^[\[［【]\s*(?:型號|規格|售價|價格|欲售價格)\s*[\]］】][^\n\r]*?(?:[\s\-—~～:：\d元])(?:已|已經)?(?:售出|賣出|停售)了?[！!。.~～\s]*$"
+)
+FIRST_SECTION_TAG_RE = re.compile(
+    r"[\[［【]\s*(?:型號|規格|保固|盒裝配件|售價|價格|欲售價格|交易方式|交易地點|連絡方式|聯絡方式|商品照)(?:\s*/[^\]］】]*)?\s*[\]］】]|欲售物品\s*[:：]|欲售價格\s*[:：]"
+)
 
 # Phrases where "配件" / "附" / "含" / condition notes describe a device rather than standalone accessories
 HARMLESS_ACCESSORY_PHRASES_RE = re.compile(
@@ -223,8 +293,8 @@ MIN_SERIES_PRICE = {
 }
 
 NON_LOCATION_TOKENS = {
-    "售出", "已售出", "已售", "洽中", "暫售", "iphone", "ipad", "ipda",
-    "apple", "二手", "全新", "台灣", "公司貨", "pro", "mini", "air",
+    "售出", "已售出", "已售", "賣出", "已賣出", "停售", "已停售", "洽中", "暫售",
+    "iphone", "ipad", "ipda", "apple", "二手", "全新", "台灣", "公司貨", "pro", "mini", "air",
     "mac", "macbook", "watch", "airpods", "pencil", "聰穎", "巧控",
     "magic", "smart", "combo", "trackpad", "keyboard", "folio", "uag",
     "moshi", "casetify", "logitech", "switcheasy", "vxtra", "spigen",
@@ -453,41 +523,140 @@ def split_items_flexibly(block_text):
     return items
 
 
-def check_sold_status(title, body_text, price_str, push_status=None):
-    clean_title = SALES_TAG_RE.sub("", title)
-    clean_price = clean_block_template(price_str)
-    check_price = re.sub(r"售出後[^\n\r，。,.]*", "", clean_price)
+def _strip_sold_false_positives(text):
+    """Remove negated, conditional, policy, and reason-for-selling clauses before sold-status matching."""
+    if not text:
+        return ""
+    cleaned = text.replace("暫售出", "暫售")
+    # Negated sale phrases (e.g. 未售出, 尚未售出, 還沒售出, 久沒售出, 未賣出, 未售)
+    cleaned = re.sub(r"(?:尚未|還沒|還?沒|未|不)(?:已)?(?:售出|賣出|停售|售)", "", cleaned)
+    # Conditional / after-sale policy phrases (e.g. 若售出..., 售出後..., 售出不退...)
+    cleaned = re.sub(r"(?:若|如|倘若|假設|萬一)\s*(?:已|已經)?(?:售出|賣出)[^\n\r，。,.]*", "", cleaned)
+    cleaned = re.sub(
+        r"(?<![已己])(?:售出|賣出)(?:後|前|時|即|概|不退|恕不|會|將|了嗎|嗎)[^\n\r，。,.]*",
+        "",
+        cleaned,
+    )
+    # Reason-for-selling phrases (e.g. 換機故售出, 所以售出, 誠心售出)
+    cleaned = re.sub(r"(?:故|所以|因此|誠心|忍痛|打算|決定|想要|欲|準備|預計)\s*(?:將其?|其)?(?:售出|賣出)", "", cleaned)
+    return cleaned
 
-    sold_in_title = any(kw in clean_title for kw in SOLD_KEYWORDS)
-    sold_in_price = any(kw in check_price for kw in SOLD_KEYWORDS)
-    main_body = body_text.split("★請再次確認")[0] if body_text else ""
-    check_body = re.sub(r"售出後[^\n\r，。,.]*", "", clean_block_template(main_body))
-    sold_in_body = sold_in_price or any(kw in check_body for kw in ["已售出", "已售", "（售出）", "(售出)", "【售出】"])
 
-    reserved_in_title = any(kw in clean_title for kw in RESERVED_KEYWORDS)
-    reserved_in_price = any(kw in check_price for kw in RESERVED_KEYWORDS)
-    reserved_in_body = reserved_in_price or any(kw in check_body for kw in RESERVED_KEYWORDS)
+def _detect_title_status(title):
+    """Return sale status ('已售出'|'暫售'|'洽中'|'販售中') detected solely from a title."""
+    if not title:
+        return "販售中"
+    clean = _strip_sold_false_positives(SALES_TAG_RE.sub("", title)).strip()
+    if any(kw in clean for kw in SOLD_KEYWORDS) or re.search(r"[\(（\[【]售$", clean):
+        return "已售出"
+    if any(kw in clean for kw in RESERVED_KEYWORDS) or re.search(r"[\(（\[【]暫$", clean):
+        return "暫售"
+    if any(kw in clean for kw in PENDING_KEYWORDS) or re.search(r"[\(（\[【]洽$", clean):
+        return "洽中"
+    return "販售中"
 
-    pending_in_title = any(kw in clean_title for kw in PENDING_KEYWORDS)
-    pending_in_price = any(kw in check_price for kw in PENDING_KEYWORDS)
-    pending_in_body = pending_in_price or any(kw in check_body for kw in PENDING_KEYWORDS)
 
-    if sold_in_title or sold_in_price or sold_in_body:
-        status = "已售出"
-    elif reserved_in_title or reserved_in_price or reserved_in_body:
-        status = "暫售"
-    elif pending_in_title or pending_in_price or pending_in_body:
-        status = "洽中"
+def _max_status(*statuses):
+    return max(statuses, key=lambda s: STATUS_RANK.get(s, 0))
+
+
+def _detect_text_status(text, is_item_field=False):
+    """Detect sold/reserved/pending status from a body or item-field text snippet."""
+    if not text:
+        return "販售中"
+    clean = _strip_sold_false_positives(clean_block_template(text))
+    if not clean:
+        return "販售中"
+    is_sold = (
+        any(kw in clean for kw in EXPLICIT_BODY_SOLD_KEYWORDS)
+        or bool(BRACKETED_SOLD_RE.search(clean))
+        or bool(STANDALONE_BODY_SOLD_RE.search(clean))
+        or bool(SECTION_SOLD_RE.search(clean))
+        or bool(TAGGED_FIELD_TRAILING_SOLD_RE.search(clean))
+        or (is_item_field and bool(TRAILING_ITEM_SOLD_RE.search(clean)))
+    )
+    if is_sold:
+        return "已售出"
+    if any(kw in clean for kw in RESERVED_KEYWORDS):
+        return "暫售"
+    if any(kw in clean for kw in PENDING_KEYWORDS):
+        return "洽中"
+    return "販售中"
+
+
+def _detect_post_wide_body_status(body_text):
+    """Detect post-wide body markers in multi-item articles without leaking item-specific statuses."""
+    if not body_text:
+        return "販售中"
+    main_body = body_text.split("★請再次確認")[0]
+    clean_body = _strip_sold_false_positives(clean_block_template(main_body))
+    if not clean_body:
+        return "販售中"
+
+    preamble = FIRST_SECTION_TAG_RE.split(clean_body, maxsplit=1)[0]
+    preamble_status = _detect_text_status(preamble, is_item_field=False)
+
+    if (
+        any(kw in clean_body for kw in POST_WIDE_SOLD_KEYWORDS)
+        or DECORATED_BODY_SOLD_RE.search(clean_body)
+        or POST_WIDE_SECTION_SOLD_RE.search(clean_body)
+    ):
+        body_global = "已售出"
+    elif (
+        any(kw in clean_body for kw in POST_WIDE_RESERVED_KEYWORDS)
+        or DECORATED_BODY_RESERVED_RE.search(clean_body)
+        or STANDALONE_BODY_RESERVED_RE.search(preamble)
+    ):
+        body_global = "暫售"
+    elif (
+        any(kw in clean_body for kw in POST_WIDE_PENDING_KEYWORDS)
+        or DECORATED_BODY_PENDING_RE.search(clean_body)
+        or STANDALONE_BODY_PENDING_RE.search(preamble)
+    ):
+        body_global = "洽中"
     else:
-        status = "販售中"
+        body_global = "販售中"
+
+    return _max_status(preamble_status, body_global)
+
+
+def check_sold_status(
+    title,
+    body_text,
+    price_str,
+    push_status=None,
+    is_multi_item=False,
+    model_str="",
+    spec_str="",
+):
+    title_status = _detect_title_status(title)
+    sold_in_title = 1 if title_status == "已售出" else 0
+
+    item_parts = [part for part in (model_str, spec_str, price_str) if part]
+    item_status = _detect_text_status("\n".join(item_parts), is_item_field=True)
+
+    if is_multi_item:
+        body_status = _detect_post_wide_body_status(body_text)
+    else:
+        main_body = body_text.split("★請再次確認")[0] if body_text else ""
+        body_status = _detect_text_status(main_body, is_item_field=False)
+
+    status = _max_status(title_status, item_status, body_status)
+    sold_in_body = 1 if (item_status == "已售出" or body_status == "已售出") else 0
 
     if push_status:
-        if push_status == "已售出" or status != "已售出":
-            status = push_status
         if push_status == "已售出":
+            status = "已售出"
             sold_in_body = 1
+        elif push_status == "販售中":
+            # Only let a negative/resume push set 販售中 when title/body are still active;
+            # older 未售出 pushes must not clobber a newer 暫售/洽中 title or body status.
+            if status == "販售中":
+                status = "販售中"
+        elif STATUS_RANK.get(push_status, 0) > STATUS_RANK.get(status, 0):
+            status = push_status
 
-    return status, 1 if sold_in_title else 0, 1 if (sold_in_body or push_status == "已售出") else 0
+    return status, sold_in_title, sold_in_body
 
 
 def parse_price_candidates(text, min_val=None):
@@ -619,8 +788,11 @@ def extract_location(title, body_text):
         loc = m.group(1).strip()
         if len(loc) <= 8 and not any(tok in loc.lower() for tok in NON_LOCATION_TOKENS):
             return loc
-    cleaned_title = REPEATED_SALES_TAG_RE.sub("", title)
-    cleaned_title = re.sub(r"^(?:[\(（\[【]?(?:已售出|已售|售出|暫售|洽中)[\)）\]】]?[\s\-/]*)+", "", cleaned_title).strip()
+    cleaned_title = re.sub(
+        r"^(?:[\(（\[【]?(?:已售出|已售|售出|已賣出|賣出|已停售|停售|暫售|已暫售|洽中)[\)）\]】]?[\s\-/]*|\[\s*販售[^\]]*\]|【\s*販售[^】]*】|\s)+",
+        "",
+        title,
+    ).strip()
     km = KNOWN_LOCATION_PREFIX_RE.match(cleaned_title)
     if km:
         return km.group(1)
@@ -669,31 +841,51 @@ def determine_push_status(author_pushes, item_key=None):
     if not author_pushes:
         return None
     current_status = None
+    status_pat = r"(?:已?售出|已售|已?賣出|已?停售|洽中|已?暫售|已?收[訂定]|續[賣售])"
     for cnt in author_pushes:
+        target_cnt = cnt
         if item_key:
             other_keys = [str(k) for k in range(1, 10) if str(k) != str(item_key)]
-            if any(re.search(rf"(?:^|\b){k}[\.、\s\-:]*(?:售出|已售|洽中|暫售)", cnt) for k in other_keys):
-                if not re.search(rf"(?:^|\b){item_key}[\.、\s\-:]*(?:售出|已售|洽中|暫售)", cnt):
+            item_ref_re = re.compile(
+                rf"(?:^|\b){item_key}(?:[\.、,&＆]\s*[1-9](?!\d))*[\.、\s\-:]*({status_pat})"
+            )
+            if any(
+                re.search(rf"(?:^|\b){k}(?:[\.、,&＆]\s*[1-9](?!\d))*[\.、\s\-:]*{status_pat}", cnt)
+                for k in other_keys
+            ):
+                m_item = item_ref_re.search(cnt)
+                if not m_item:
                     continue
+                target_cnt = m_item.group(1)
 
-        if any(neg in cnt for neg in [
-            "未售出", "尚未售出", "還沒售出", "未售",
-            "未賣出", "尚未賣出", "還沒賣出",
-            "買家棄單", "繼續販售", "繼續賣", "重新釋出", "釋出",
+        if any(resume in target_cnt for resume in [
+            "買家棄單", "被放鳥", "放棄購買", "繼續販售", "繼續賣", "重新釋出", "續賣", "續售",
         ]):
             current_status = "販售中"
             continue
 
-        cnt_lower = cnt.lower()
-        if any(kw in cnt for kw in [
-            "已售出", "已售", "售出", "賣出", "已賣出", "已讓出", "讓出",
+        clean_cnt = _strip_sold_false_positives(target_cnt)
+        clean_cnt = re.sub(r"[不未沒]收[訂定]", "", clean_cnt)
+        cnt_lower = clean_cnt.lower()
+
+        if any(kw in clean_cnt for kw in [
+            "已售出", "已售", "售出", "賣出", "已賣出", "已讓出", "讓出", "停售", "已停售",
             "感謝本版", "感謝版", "面交完成", "已面交",
         ]) or any(kw in cnt_lower for kw in ["感謝macshop", "感謝ptt"]):
             current_status = "已售出"
-        elif any(kw in cnt for kw in ["暫售", "已暫售", "保留中", "暫保留", "已預訂", "預訂中", "已預定", "預定中"]):
+        elif any(kw in clean_cnt for kw in [
+            "暫售", "已暫售", "保留中", "暫保留", "已預訂", "預訂中", "已預定", "預定中",
+            "已暫訂", "暫訂", "已暫定", "暫定", "收訂", "已收訂", "收定", "已收定",
+        ]):
             current_status = "暫售"
-        elif any(kw in cnt for kw in ["洽中", "已洽中", "恰中", "面交中", "來信眾多洽中"]):
+        elif any(kw in clean_cnt for kw in ["洽中", "已洽中", "恰中", "面交中", "來信眾多洽中"]):
             current_status = "洽中"
+        elif any(neg in target_cnt for neg in [
+            "未售出", "尚未售出", "還沒售出", "未售",
+            "未賣出", "尚未賣出", "還沒賣出",
+            "釋出",
+        ]):
+            current_status = "販售中"
 
     return current_status
 
@@ -832,7 +1024,15 @@ def parse_single_phone(
         capacity = found_valid or "未標示"
 
     # Status and price extraction
-    status, sold_in_title, sold_in_body = check_sold_status(title, body_text, item_price_str, push_status=push_status)
+    status, sold_in_title, sold_in_body = check_sold_status(
+        title,
+        body_text,
+        item_price_str,
+        push_status=push_status,
+        is_multi_item=is_multi_item,
+        model_str=item_model_str,
+        spec_str=item_spec_str,
+    )
     price, distinct_candidates, is_drop_or_discount, had_sub_threshold_price = extract_prices(
         item_price_str,
         body_text,
@@ -898,6 +1098,11 @@ def parse_single_phone(
     }
 
 
+def _title_status_rank(title):
+    """Return status precedence rank (已售出=3 > 暫售=2 > 洽中=1 > 販售中=0) for a title."""
+    return STATUS_RANK[_detect_title_status(title)]
+
+
 def parse_article_html(article_id, url, title, author, timestamp, raw_html):
     if not raw_html:
         return []
@@ -905,11 +1110,6 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
     main = soup.find("div", id="main-content")
     if not main:
         return []
-
-    body_text = main.text
-    body_text = re.sub(r"(?i)sent from.*?on my iphone[^\n\r]*", "", body_text)
-    body_text = re.sub(r"(?i)sent from[^\n\r]+", "", body_text)
-    body_text = re.sub(r"※\s*發信站:.*", "", body_text, flags=re.DOTALL)
 
     date_str = datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d")
 
@@ -923,14 +1123,50 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
                 html_title = t_val
             break
 
-    if not SALES_TAG_RE.search(title or "") and not SALES_TAG_RE.search(html_title or ""):
-        return []
+    author_pushes = extract_author_pushes(soup, author)
 
-    # Prefer current HTML title unless it was stripped down to a bare "[販售]" tag
-    if html_title and SALES_TAG_RE.sub("", html_title).strip():
-        title = html_title
+    # Remove metaline header and push divs before reading body_text so html_title/author
+    # cannot bleed into body_text and line 1 keeps its start boundary for standalone markers.
+    for el in main.find_all("div", class_=["article-metaline", "article-metaline-right", "push"]):
+        el.decompose()
+
+    body_text = main.text
+    body_text = re.sub(r"(?i)sent from.*?on my iphone[^\n\r]*", "", body_text)
+    body_text = re.sub(r"(?i)sent from[^\n\r]+", "", body_text)
+    body_text = re.sub(r"※\s*發信站:.*", "", body_text, flags=re.DOTALL)
+
+    list_title = title or ""
+    html_title_str = html_title or ""
+    has_sales_tag = bool(SALES_TAG_RE.search(list_title) or SALES_TAG_RE.search(html_title_str))
+    if not has_sales_tag:
+        has_other_board_tag = bool(
+            OTHER_BOARD_TAG_RE.search(list_title) or OTHER_BOARD_TAG_RE.search(html_title_str)
+        )
+        has_status_title = _title_status_rank(list_title) > 0 or _title_status_rank(html_title_str) > 0
+        has_sale_body_blocks = bool(
+            SALE_BODY_MODEL_TAG_RE.search(body_text) and SALE_BODY_PRICE_TAG_RE.search(body_text)
+        )
+        if has_other_board_tag or not (has_status_title or has_sale_body_blocks):
+            return []
+
+    valid_list = bool(list_title and SALES_TAG_RE.sub("", list_title).strip())
+    valid_html = bool(html_title_str and SALES_TAG_RE.sub("", html_title_str).strip())
+
+    # PTT Shift+T updates the board/search list title without changing the article's
+    # internal metaline title, while body edits (E) may update html_title.
+    # Use whichever title has a higher status rank; on equal rank, prefer html_title
+    # so Shift+T list-title truncation (~40 chars) does not drop trailing details.
+    if valid_list and valid_html:
+        if _title_status_rank(list_title) > _title_status_rank(html_title_str):
+            title = list_title
+        else:
+            title = html_title_str
+    elif valid_html:
+        title = html_title_str
+    elif valid_list:
+        title = list_title
     else:
-        title = title or html_title or ""
+        title = list_title or html_title_str or ""
 
     if is_pure_accessory_title(title):
         return []
@@ -960,7 +1196,6 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
     price_items = split_items_flexibly(price_block)
     p_lines = [l.strip() for l in price_block.split("\n") if l.strip()] if price_block else []
 
-    author_pushes = extract_author_pushes(soup, author)
     results = []
 
     # Guard against unnumbered model lines splitting a single-price post into duplicates

@@ -115,10 +115,36 @@ def get_existing_article_ids():
 
 def clear_parsed_items():
     conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM parsed_items")
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM parsed_items")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def clear_parsed_items_for_articles(article_ids):
+    """Delete existing parsed_items rows for the given article_ids."""
+    unique_ids = list(dict.fromkeys(aid for aid in (article_ids or []) if aid))
+    if not unique_ids:
+        return 0
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        deleted = 0
+        # Chunk below SQLite's 999-variable limit
+        for i in range(0, len(unique_ids), 500):
+            chunk = unique_ids[i:i + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            cursor.execute(
+                f"DELETE FROM parsed_items WHERE article_id IN ({placeholders})",
+                chunk,
+            )
+            deleted += cursor.rowcount
+        conn.commit()
+        return deleted
+    finally:
+        conn.close()
 
 def get_unparsed_raw_articles():
     conn = get_connection()
@@ -207,27 +233,66 @@ def update_raw_html(article_id, raw_html, title=None):
 def batch_update_raw_html(updates):
     """
     Batch-update stored HTML (and optional title) for existing articles in one
-    transaction. Only rows whose HTML or title changed are reset to is_parsed = 0.
+    transaction. Only rows whose HTML or title changed (or empty 404 rows that
+    still have stale parsed_items) are reset to is_parsed = 0.
     Each item in `updates` is (article_id, raw_html, title_or_none).
     """
     if not updates:
         return 0
     conn = get_connection()
-    cursor = conn.cursor()
-    changed = 0
-    for article_id, raw_html, new_title in updates:
-        cursor.execute("""
-            UPDATE raw_articles
-            SET raw_html = ?,
-                title = COALESCE(?, title),
-                is_parsed = 0
-            WHERE article_id = ?
-              AND (raw_html IS NOT ? OR (? IS NOT NULL AND title IS NOT ?))
-        """, (raw_html, new_title, article_id, raw_html, new_title, new_title))
-        changed += cursor.rowcount
-    conn.commit()
-    conn.close()
-    return changed
+    try:
+        cursor = conn.cursor()
+        changed = 0
+        for article_id, raw_html, new_title in updates:
+            cursor.execute("""
+                UPDATE raw_articles
+                SET raw_html = ?,
+                    title = COALESCE(?, title),
+                    is_parsed = 0
+                WHERE article_id = ?
+                  AND (
+                      raw_html IS NOT ?
+                      OR (? IS NOT NULL AND title IS NOT ?)
+                      OR (? = '' AND EXISTS (
+                          SELECT 1 FROM parsed_items p WHERE p.article_id = raw_articles.article_id
+                      ))
+                  )
+            """, (raw_html, new_title, article_id, raw_html, new_title, new_title, raw_html))
+            changed += cursor.rowcount
+        conn.commit()
+        return changed
+    finally:
+        conn.close()
+
+
+def batch_update_list_titles(updates):
+    """
+    Sync list-page titles (e.g., Shift+T edits like '(已售出)' or '（暫售）') for
+    already-cached articles and reset is_parsed = 0 when the title actually changed.
+    `updates` may be a mapping {article_id: title} or an iterable of (article_id, title).
+    """
+    if not updates:
+        return 0
+    items = updates.items() if isinstance(updates, dict) else updates
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        changed = 0
+        for article_id, new_title in items:
+            if not article_id or not new_title:
+                continue
+            cursor.execute("""
+                UPDATE raw_articles
+                SET title = ?,
+                    is_parsed = 0
+                WHERE article_id = ?
+                  AND title IS NOT ?
+            """, (new_title, article_id, new_title))
+            changed += cursor.rowcount
+        conn.commit()
+        return changed
+    finally:
+        conn.close()
 
 if __name__ == "__main__":
     init_db()
