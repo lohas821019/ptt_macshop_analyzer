@@ -307,6 +307,26 @@ class TestParserStatusSync(unittest.TestCase):
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0]["status"], "已售出")
 
+    def test_shift_t_closed_bracket_single_char_and_reserved_titles(self):
+        cases = [
+            ("[販售] iPhone 18 pro max 勃根地紅 （售）", "[販售] iPhone 18 pro max 勃根地紅 256G", "[型號] iPhone 18 Pro Max\n[規格] 256G\n[售價] 38000", "已售出", "全國"),
+            ("[販售] 高雄 臺中 iPhone 18 pro 256g 藍(售)", "[販售] 高雄 臺中 iPhone 18 pro 256g 藍", "[型號] iPhone 18 Pro\n[規格] 256G\n[售價] 33000", "已售出", "高雄"),
+            ("[販售] （售）全國 iPhone 16 Pro 256G", "[販售] 全國 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "已售出", "全國"),
+            ("[售] 雙北 iPhone 16 Pro 256G", "[販售] 雙北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "已售出", "雙北"),
+            ("[販售] 台北 iPhone 16 Pro 256G（暫）", "[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "暫售", "台北"),
+            ("[販售] 台北 iPhone 16 Pro 256G(洽)", "[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "洽中", "台北"),
+            ("[販售] 高雄 iPhone 16 Pro 256G (已預訂)", "[販售] 高雄 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "暫售", "高雄"),
+            ("[販售] 售台中 二手 iPhone 14 Pro 256G 黑", "[販售] 售台中 二手 iPhone 14 Pro 256G 黑", "[型號] iPhone 14 Pro\n[規格] 256G\n[售價] 15000", "販售中", "全國"),
+            ("[販售] 台北 iPhone 16 Pro 256G 拆售", "[販售] 台北 iPhone 16 Pro 256G 拆售", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 22000", "販售中", "台北"),
+        ]
+        for list_title, html_title, body, expected_status, expected_loc in cases:
+            with self.subTest(list_title=list_title):
+                res = self.parse_with_titles(list_title, html_title, body)
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["status"], expected_status)
+                if expected_status != "販售中":
+                    self.assertEqual(res[0]["location"], expected_loc)
+
     def test_keeps_non_sales_tag_listings_with_status_or_sale_body_and_drops_other_board_tags(self):
         sold_no_tag = self.parse_with_titles(
             "[已售出] 雙北 iPhone 16 Pro 512GB 白",

@@ -128,6 +128,24 @@ PENDING_KEYWORDS = [
     "來信眾多洽中", "面交中",
 ]
 
+TITLE_RESERVED_EXTRA_KEYWORDS = (
+    "已預訂", "預訂中", "已預定", "預定中",
+    "已暫訂", "暫訂", "已暫定", "暫定",
+    "已收訂", "收訂", "已收定", "收定",
+)
+
+
+def _bracketed_char_status_re(char):
+    """Match bracketed single-character status markers, complete or truncated at end."""
+    return re.compile(rf"[\(（\[［【]\s*{char}\s*(?:[\)）\]］】]|$)")
+
+
+TITLE_STATUS_RULES = (
+    ("已售出", tuple(SOLD_KEYWORDS), _bracketed_char_status_re("售")),
+    ("暫售", tuple(RESERVED_KEYWORDS) + TITLE_RESERVED_EXTRA_KEYWORDS, _bracketed_char_status_re("暫")),
+    ("洽中", tuple(PENDING_KEYWORDS), _bracketed_char_status_re("洽")),
+)
+
 # Pure accessory / peripheral keywords (cases, folios, keyboards, styluses, cables, brands)
 ACCESSORY_KEYWORDS = [
     # Cases / Folios / Covers
@@ -556,12 +574,9 @@ def _detect_title_status(title):
     if not title:
         return "販售中"
     clean = _strip_sold_false_positives(SALES_TAG_RE.sub("", title)).strip()
-    if any(kw in clean for kw in SOLD_KEYWORDS) or re.search(r"[\(（\[【]售$", clean):
-        return "已售出"
-    if any(kw in clean for kw in RESERVED_KEYWORDS) or re.search(r"[\(（\[【]暫$", clean):
-        return "暫售"
-    if any(kw in clean for kw in PENDING_KEYWORDS) or re.search(r"[\(（\[【]洽$", clean):
-        return "洽中"
+    for status_label, keywords, bracketed_re in TITLE_STATUS_RULES:
+        if any(kw in clean for kw in keywords) or bracketed_re.search(clean):
+            return status_label
     return "販售中"
 
 
@@ -844,7 +859,7 @@ def extract_location(title, body_text):
         if len(loc) <= 8 and not any(tok in loc.lower() for tok in NON_LOCATION_TOKENS):
             return loc
     cleaned_title = re.sub(
-        r"^(?:[\(（\[【]?(?:已售出|已售|售出|已賣出|賣出|已停售|停售|暫售|已暫售|洽中)[\)）\]】]?[\s\-/]*|\[\s*販售[^\]]*\]|【\s*販售[^】]*】|\s)+",
+        r"^(?:[\(（\[［【]?(?:已售出|已售|售出|已賣出|賣出|已停售|停售|暫售|已暫售|已預訂|已預定|洽中)[\)）\]］】]?[\s\-/]*|[\(（\[［【]\s*(?:售|暫|洽)\s*[\)）\]］】][\s\-/]*|\[\s*販售[^\]]*\]|【\s*販售[^】]*】|\s)+",
         "",
         title,
     ).strip()
