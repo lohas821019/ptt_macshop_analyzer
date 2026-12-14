@@ -1,16 +1,18 @@
 // ==========================================
-// PTT MacShop Dashboard Application (v2.6)
+// PTT MacShop Dashboard Application (v2.7)
 // ==========================================
 
 const SPARSE_SAMPLE_THRESHOLD = 5;
 const PAGE_SIZE = 15;
 const FAVORITES_STORAGE_KEY = 'ptt_macshop_favorites_v1';
+const PRICE_SNAPSHOT_STORAGE_KEY = 'ptt_macshop_price_snapshot_v1';
 const VALID_DATE_PRESETS = new Set(['all', '1y', '6m', '90d', '30d', '3d']);
 const UNAVAILABLE_FAVORITE_STATUS = '已下架';
 const UNAVAILABLE_STATUSES = new Set(['已下架', '已刪除', '已刪文']);
 
 // Global state
 let rawData = null;
+let _priceSnapshotState = { generated_at: '', prices: {}, changes: {} };
 let activeCategory = 'iphone'; // 'iphone' | 'ipad_mini' | 'ipad_pro' | 'mini_compare' | 'favorites'
 let filteredItems = [];
 let currentPage = 1;
@@ -57,6 +59,7 @@ let miniCurrentFilters = {
   gen: 'ALL',
   conn: 'ALL',
   capacity: 'ALL',
+  priceChange: 'ALL',
   sort: 'date_desc',
   keyword: ''
 };
@@ -722,6 +725,7 @@ function initDataRange() {
 }
 
 function setupDashboard() {
+  syncPriceSnapshotWithDataset();
   syncFavoritesWithDataset();
   updateTabCounts();
   if (activeCategory === 'favorites') {
@@ -2510,11 +2514,12 @@ function resetStandardFilterControls() {
       : 'badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
   });
 
-  const idsToReset = ['filter-model', 'filter-capacity', 'filter-status', 'filter-quality'];
+  const idsToReset = ['filter-model', 'filter-capacity', 'filter-status', 'filter-price-change', 'filter-quality'];
   idsToReset.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = 'ALL';
   });
+  syncPriceChangeQuickButton('ALL');
   const kwInput = document.getElementById('filter-keyword');
   if (kwInput) kwInput.value = '';
 }
@@ -2527,6 +2532,50 @@ function resetAllFilters() {
   });
 
   applyFilters();
+}
+
+function togglePriceChangeQuickFilter() {
+  const selectEl = document.getElementById('filter-price-change');
+  if (!selectEl) return;
+  selectEl.value = selectEl.value === 'ALL' ? 'CHANGED' : 'ALL';
+  applyFilters();
+}
+
+function syncPriceChangeQuickButton(priceChangeVal = 'ALL') {
+  const btn = document.getElementById('btn-toggle-price-change');
+  const text = document.getElementById('price-change-btn-text');
+  if (!btn) return;
+  const isActive = priceChangeVal !== 'ALL';
+  if (isActive) {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400 bg-amber-500/25 text-amber-200 shadow-lg shadow-amber-950/40 text-xs font-bold transition';
+    if (text) {
+      const labels = {
+        CHANGED: '📉 僅看價格異動 (啟用中)',
+        DROP: '📉 僅看降價 (啟用中)',
+        RISE: '📈 僅看漲價 (啟用中)',
+        FAV_CHANGED: '🔔 蒐藏未讀異動 (啟用中)'
+      };
+      text.textContent = labels[priceChangeVal] || '📉 僅看價格異動 (啟用中)';
+    }
+  } else {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition';
+    if (text) text.textContent = '📉 僅看價格異動';
+  }
+}
+
+function updateArticlesPriceChangeCount(favMap = null) {
+  const badge = document.getElementById('articles-price-change-count');
+  if (!badge || !rawData || !Array.isArray(rawData.items)) return;
+  const resolvedFavMap = favMap || loadFavorites();
+  let count = 0;
+  rawData.items.forEach(item => {
+    if (item.device_type !== activeCategory) return;
+    if (!isDateInRange(item.date)) return;
+    if (getItemPriceChangeInfo(item, resolvedFavMap).hasPriceChange) {
+      count++;
+    }
+  });
+  badge.textContent = `${count.toLocaleString()} 筆`;
 }
 
 function toggleBargainFilter() {
@@ -2546,8 +2595,13 @@ function applyFilters(keepSummarySelection = false) {
   const modelVal = document.getElementById('filter-model')?.value || 'ALL';
   const capVal = document.getElementById('filter-capacity')?.value || 'ALL';
   const statusVal = document.getElementById('filter-status')?.value || 'ALL';
+  const priceChangeVal = document.getElementById('filter-price-change')?.value || 'ALL';
   const qualityVal = document.getElementById('filter-quality')?.value || 'ALL';
   const keyword = (document.getElementById('filter-keyword')?.value || '').trim().toLowerCase();
+
+  syncPriceChangeQuickButton(priceChangeVal);
+  const favMap = loadFavorites();
+  updateArticlesPriceChangeCount(favMap);
 
   const isDirectLookup = keyword.includes('ptt.cc') || /m\.\d+\.a\.[0-9a-z]+/i.test(keyword);
 
@@ -2588,6 +2642,14 @@ function applyFilters(keepSummarySelection = false) {
     if (capVal !== 'ALL' && item.capacity !== capVal) return false;
     if (statusVal !== 'ALL' && item.status !== statusVal) return false;
 
+    if (priceChangeVal !== 'ALL') {
+      const info = getItemPriceChangeInfo(item, favMap);
+      if (priceChangeVal === 'CHANGED' && !info.hasPriceChange) return false;
+      if (priceChangeVal === 'DROP' && info.direction !== 'drop') return false;
+      if (priceChangeVal === 'RISE' && info.direction !== 'rise') return false;
+      if (priceChangeVal === 'FAV_CHANGED' && !info.hasUnreadFavChange) return false;
+    }
+
     if (onlyBargain) {
       if (item.status !== '販售中' || !isEligible) return false;
       const entry = window.modelMedianMap?.[`${item.model}_${item.capacity}`];
@@ -2613,7 +2675,7 @@ function applyFilters(keepSummarySelection = false) {
     return true;
   });
 
-  updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal);
+  updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal, priceChangeVal);
   syncSummaryTableHighlight(currentFilters.series, modelVal, capVal);
 
   sortItems();
@@ -2621,7 +2683,7 @@ function applyFilters(keepSummarySelection = false) {
   renderArticlesTable();
 }
 
-function updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal = 'ALL') {
+function updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal = 'ALL', priceChangeVal = 'ALL') {
   const container = document.getElementById('active-filter-chips');
   if (!container) return;
 
@@ -2643,6 +2705,15 @@ function updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal = 'A
   }
   if (statusVal !== 'ALL') {
     chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 text-xs font-mono">${escapeHtml(statusVal)}</span>`);
+  }
+  if (priceChangeVal !== 'ALL') {
+    const pcLabels = {
+      CHANGED: '📉📈 僅看價格異動',
+      DROP: '📉 僅看降價',
+      RISE: '📈 僅看漲價',
+      FAV_CHANGED: '🔔 蒐藏未讀異動'
+    };
+    chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-amber-900/60 border border-amber-700/60 text-amber-200 text-xs font-mono">${escapeHtml(pcLabels[priceChangeVal] || priceChangeVal)}</span>`);
   }
   if (qualityVal !== 'ALL') {
     const qLabels = { ELIGIBLE: '僅納入行情樣本', REVIEW: '需複核/排除統計', GOOD: '無品質疑慮' };
@@ -2839,6 +2910,8 @@ function renderArticlesTable() {
 
     const priceText = item.price ? `NT$ ${item.price.toLocaleString()}` : (item.raw_price ? escapeHtml(item.raw_price) : '面議/未標');
     const priceTitle = item.raw_price ? `原文價格欄：${item.raw_price}` : '無原文價格欄';
+    const changeInfo = getItemPriceChangeInfo(item, favMap);
+    const priceChangeBadgesHtml = buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: true, includeTargetHit: true });
 
     let batteryHtml = '<span class="text-slate-500">-</span>';
     if (item.battery) {
@@ -2870,7 +2943,10 @@ function renderArticlesTable() {
       <td class="py-3 px-4 text-slate-300">${escapeHtml(item.location || '全國')}</td>
       <td class="py-3 px-4 font-medium text-slate-200 whitespace-nowrap">${escapeHtml(item.model)}</td>
       <td class="py-3 px-4"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">${escapeHtml(item.capacity)}</span></td>
-      <td class="py-3 px-4 font-mono tabular-nums ${priceClass} whitespace-nowrap" title="${escapeHtml(priceTitle)}">${priceText}</td>
+      <td class="py-3 px-4 font-mono tabular-nums ${priceClass} whitespace-nowrap" title="${escapeHtml(priceTitle)}">
+        <div>${priceText}</div>
+        ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-wrap items-center gap-1">${priceChangeBadgesHtml}</div>` : ''}
+      </td>
       <td class="py-3 px-4 font-mono">${batteryHtml}</td>
       <td class="py-3 px-4">${warrantyHtml}</td>
       <td class="py-3 px-4 max-w-md truncate">
@@ -3037,10 +3113,24 @@ function renderMiniCompareView() {
     dateBadge.textContent = `區間 ${currentDateRange.startDate} ~ ${currentDateRange.endDate} · 有效成交 ${miniCompareItems.length} 筆 (已排除複核/無價 ${miniExcludedSoldCount} 筆)`;
   }
 
+  updateMiniPriceChangeCount();
   renderMiniGenOverviewCards();
   renderMiniCrossGenDiffCards();
   renderMiniCompareSummaryTable();
   applyMiniFilters();
+}
+
+function updateMiniPriceChangeCount(favMap = null) {
+  const countEl = document.getElementById('mini-price-change-count');
+  if (!countEl) return;
+  const resolvedFavMap = favMap || loadFavorites();
+  let changedCount = 0;
+  miniCompareItems.forEach(it => {
+    if (getItemPriceChangeInfo(it, resolvedFavMap).hasPriceChange) {
+      changedCount++;
+    }
+  });
+  countEl.textContent = changedCount > 0 ? `(${changedCount.toLocaleString()} 筆異動)` : '(0 筆)';
 }
 
 function formatStatRangeHtml(prices) {
@@ -3370,13 +3460,18 @@ const onMiniKeywordInput = debounce(() => applyMiniFilters(), 180);
 function applyMiniFilters() {
   const connVal = document.getElementById('mini-filter-conn')?.value || 'ALL';
   const capVal = document.getElementById('mini-filter-cap')?.value || 'ALL';
+  const priceChangeVal = document.getElementById('mini-filter-price-change')?.value || 'ALL';
   const sortVal = document.getElementById('mini-sort-order')?.value || 'date_desc';
   const kwVal = (document.getElementById('mini-filter-kw')?.value || '').trim().toLowerCase();
 
   miniCurrentFilters.conn = connVal;
   miniCurrentFilters.capacity = capVal;
+  miniCurrentFilters.priceChange = priceChangeVal;
   miniCurrentFilters.sort = sortVal;
   miniCurrentFilters.keyword = kwVal;
+
+  const favMap = loadFavorites();
+  updateMiniPriceChangeCount(favMap);
 
   let items = miniCompareItems.slice();
 
@@ -3390,6 +3485,16 @@ function applyMiniFilters() {
   }
   if (capVal !== 'ALL') {
     items = items.filter(it => it.capacity === capVal);
+  }
+  if (priceChangeVal !== 'ALL') {
+    items = items.filter(it => {
+      const info = getItemPriceChangeInfo(it, favMap);
+      if (priceChangeVal === 'CHANGED') return info.hasPriceChange;
+      if (priceChangeVal === 'DROP') return info.direction === 'drop';
+      if (priceChangeVal === 'RISE') return info.direction === 'rise';
+      if (priceChangeVal === 'FAV_CHANGED') return info.hasUnreadFavChange;
+      return true;
+    });
   }
   if (kwVal) {
     const terms = kwVal.split(/\s+/).filter(Boolean);
@@ -3426,12 +3531,15 @@ function resetMiniFilters() {
   });
   const connEl = document.getElementById('mini-filter-conn');
   const capEl = document.getElementById('mini-filter-cap');
+  const priceChangeEl = document.getElementById('mini-filter-price-change');
   const sortEl = document.getElementById('mini-sort-order');
   const kwEl = document.getElementById('mini-filter-kw');
   if (connEl) connEl.value = 'ALL';
   if (capEl) capEl.value = 'ALL';
+  if (priceChangeEl) priceChangeEl.value = 'ALL';
   if (sortEl) sortEl.value = 'date_desc';
   if (kwEl) kwEl.value = '';
+  miniCurrentFilters.priceChange = 'ALL';
   applyMiniFilters();
 }
 
@@ -3487,6 +3595,8 @@ function renderMiniTransactionsTable() {
     const sBadgeClass = getSeriesBadgeClass(it.series);
     const itemUrl = escapeHtml(getItemUrl(it));
     const rawPriceTip = it.raw_price ? `原文價格欄：${it.raw_price}` : '';
+    const changeInfo = getItemPriceChangeInfo(it, favMap);
+    const priceChangeBadgesHtml = buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: true, includeTargetHit: true });
 
     html += `
       <tr class="hover:bg-slate-800/40 transition">
@@ -3498,7 +3608,8 @@ function renderMiniTransactionsTable() {
         <td class="py-3 px-4 font-bold text-white whitespace-nowrap">${escapeHtml(it.capacity || '未標示')}</td>
         <td class="py-3 px-4 whitespace-nowrap">${connBadge}</td>
         <td class="py-3 px-4 whitespace-nowrap" title="${escapeHtml(rawPriceTip)}">
-          <span class="text-sm font-black text-emerald-400 font-mono tabular-nums">NT$ ${(it.price || 0).toLocaleString()}</span>
+          <div class="text-sm font-black text-emerald-400 font-mono tabular-nums">NT$ ${(it.price || 0).toLocaleString()}</div>
+          ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-wrap items-center gap-1">${priceChangeBadgesHtml}</div>` : ''}
         </td>
         <td class="py-3 px-4 text-slate-200 font-normal">
           <a href="${itemUrl}" target="_blank" rel="noopener noreferrer" class="hover:text-amber-400 transition hover:underline line-clamp-1" title="${escapeHtml(it.title)}">
@@ -3567,6 +3678,294 @@ function exportMiniCompareCSV() {
 }
 
 // ==========================================
+// Unified Price-Change Snapshot & Resolution
+// ==========================================
+
+function getValidNumber(val) {
+  return (typeof val === 'number' && Number.isFinite(val)) ? val : null;
+}
+
+function getDatasetVersion(data) {
+  if (!data || typeof data !== 'object') return '';
+  return String(data.generated_at || data.summary?.updated_at || '');
+}
+
+function loadPriceSnapshot() {
+  try {
+    const raw = localStorage.getItem(PRICE_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      generated_at: typeof parsed.generated_at === 'string' ? parsed.generated_at : '',
+      prices: (parsed.prices && typeof parsed.prices === 'object' && !Array.isArray(parsed.prices)) ? parsed.prices : {},
+      changes: (parsed.changes && typeof parsed.changes === 'object' && !Array.isArray(parsed.changes)) ? parsed.changes : {}
+    };
+  } catch (e) {
+    console.warn('Failed to load price snapshot from localStorage:', e);
+    return null;
+  }
+}
+
+function savePriceSnapshot(snapshot) {
+  try {
+    localStorage.setItem(PRICE_SNAPSHOT_STORAGE_KEY, JSON.stringify(snapshot));
+    return true;
+  } catch (e) {
+    console.warn('Price snapshot exceeded localStorage quota or failed to save; retrying compact recent snapshot:', e);
+    try {
+      const cutoffDateObj = new Date();
+      cutoffDateObj.setDate(cutoffDateObj.getDate() - 90);
+      const cutoffDate = formatDate(cutoffDateObj);
+      const compactPrices = {};
+      if (rawData && Array.isArray(rawData.items)) {
+        rawData.items.forEach(it => {
+          const key = getFavKey(it);
+          if (!key) return;
+          const p = snapshot.prices[key];
+          if (typeof p !== 'number') return;
+          if ((it.date && it.date >= cutoffDate) || it.status !== '已售出' || snapshot.changes[key]) {
+            compactPrices[key] = p;
+          }
+        });
+      }
+      localStorage.setItem(PRICE_SNAPSHOT_STORAGE_KEY, JSON.stringify({
+        generated_at: snapshot.generated_at,
+        prices: compactPrices,
+        changes: snapshot.changes
+      }));
+      return true;
+    } catch (innerErr) {
+      console.warn('Compact price snapshot fallback also failed (using memory only):', innerErr);
+      return false;
+    }
+  }
+}
+
+function syncPriceSnapshotWithDataset() {
+  if (!rawData || !Array.isArray(rawData.items)) {
+    _priceSnapshotState = { generated_at: '', prices: {}, changes: {} };
+    return;
+  }
+
+  const datasetVersion = getDatasetVersion(rawData);
+  const stored = loadPriceSnapshot();
+
+  const currentPrices = {};
+  rawData.items.forEach(it => {
+    const key = getFavKey(it);
+    if (!key) return;
+    if (typeof it.price === 'number' && Number.isFinite(it.price) && it.price > 0) {
+      currentPrices[key] = it.price;
+    }
+  });
+
+  if (!stored) {
+    _priceSnapshotState = {
+      generated_at: datasetVersion,
+      prices: currentPrices,
+      changes: {}
+    };
+    savePriceSnapshot(_priceSnapshotState);
+    return;
+  }
+
+  const isSameDatasetVersion = Boolean(datasetVersion) && stored.generated_at === datasetVersion;
+  const nextChanges = {};
+
+  Object.entries(currentPrices).forEach(([key, curPrice]) => {
+    const prevSnapshotPrice = stored.prices[key];
+    const existingChange = stored.changes[key];
+
+    if (!isSameDatasetVersion && typeof prevSnapshotPrice === 'number' && Number.isFinite(prevSnapshotPrice) && prevSnapshotPrice !== curPrice) {
+      const existingInit = existingChange ? getValidNumber(existingChange.i ?? existingChange.initialPrice) : null;
+      nextChanges[key] = {
+        p: prevSnapshotPrice,
+        i: existingInit ?? prevSnapshotPrice,
+        d: curPrice - prevSnapshotPrice
+      };
+    } else if (existingChange && typeof existingChange === 'object') {
+      const prevP = getValidNumber(existingChange.p ?? existingChange.prevPrice);
+      const initP = getValidNumber(existingChange.i ?? existingChange.initialPrice);
+      if (prevP !== null && prevP !== curPrice) {
+        nextChanges[key] = {
+          p: prevP,
+          i: initP ?? prevP,
+          d: curPrice - prevP
+        };
+      }
+    }
+  });
+
+  _priceSnapshotState = {
+    generated_at: datasetVersion || stored.generated_at || '',
+    prices: currentPrices,
+    changes: nextChanges
+  };
+
+  if (!isSameDatasetVersion || Object.keys(stored.prices).length === 0) {
+    savePriceSnapshot(_priceSnapshotState);
+  }
+}
+
+function getItemPriceChangeInfo(item, favMap = null) {
+  const emptyResult = {
+    hasPriceChange: false,
+    priceChange: null,
+    prevPrice: null,
+    initialPrice: null,
+    direction: null,
+    source: null,
+    backendPrevPrice: null,
+    backendInitialPrice: null,
+    backendPriceChange: null,
+    backendChangeType: null,
+    snapshotPrevPrice: null,
+    isFavorited: false,
+    favPriceChanged: false,
+    favStatusChanged: false,
+    hasUnreadFavChange: false,
+    favTargetHit: false,
+    favInitialPrice: null,
+    favLastSeenPrice: null
+  };
+
+  if (!item) return emptyResult;
+
+  const key = item.key || getFavKey(item);
+  const currentPrice = getValidNumber(item.price !== undefined ? item.price : item.currentPrice);
+
+  const rawBackendPrev = getValidNumber(item.prev_price);
+  const rawBackendInit = getValidNumber(item.initial_price);
+  const backendPrevPrice = (currentPrice !== null && rawBackendPrev !== null && rawBackendPrev !== currentPrice)
+    ? rawBackendPrev
+    : null;
+  const rawBackendChange = getValidNumber(item.price_change);
+  const backendPriceChange = backendPrevPrice !== null
+    ? ((rawBackendChange !== null && rawBackendChange !== 0) ? rawBackendChange : (currentPrice - backendPrevPrice))
+    : null;
+  const backendInitialPrice = backendPrevPrice !== null
+    ? ((rawBackendInit !== null && rawBackendInit !== currentPrice) ? rawBackendInit : backendPrevPrice)
+    : null;
+  const backendChangeType = backendPrevPrice !== null ? (item.price_change_type || 'db_history') : null;
+
+  const snapEntry = key ? _priceSnapshotState.changes?.[key] : null;
+  const rawSnapPrev = snapEntry ? getValidNumber(snapEntry.p ?? snapEntry.prevPrice) : null;
+  const rawSnapInit = snapEntry ? getValidNumber(snapEntry.i ?? snapEntry.initialPrice) : null;
+  const snapshotPrevPrice = (currentPrice !== null && rawSnapPrev !== null && rawSnapPrev !== currentPrice)
+    ? rawSnapPrev
+    : null;
+
+  const resolvedFavMap = favMap || loadFavorites();
+  const fav = key ? resolvedFavMap[key] : null;
+  const isFavorited = Boolean(fav);
+  const favInitialPrice = fav ? getValidNumber(fav.initialPrice) : null;
+  const favLastSeenPrice = fav ? getValidNumber(fav.lastSeenPrice) : null;
+  const favTargetPrice = fav ? getValidNumber(fav.targetPrice) : null;
+  const favPriceChanged = Boolean(fav && fav.priceChanged);
+  const favStatusChanged = Boolean(fav && fav.statusChanged);
+  const hasUnreadFavChange = favPriceChanged || favStatusChanged;
+  const favTargetHit = Boolean(favTargetPrice !== null && favTargetPrice > 0 && currentPrice !== null && currentPrice <= favTargetPrice);
+
+  let prevPrice = null;
+  let initialPrice = null;
+  let priceChange = null;
+  let source = null;
+
+  if (backendPrevPrice !== null && backendPriceChange !== null && backendPriceChange !== 0) {
+    prevPrice = backendPrevPrice;
+    initialPrice = backendInitialPrice;
+    priceChange = backendPriceChange;
+    source = backendChangeType;
+  } else if (snapshotPrevPrice !== null) {
+    prevPrice = snapshotPrevPrice;
+    initialPrice = (rawSnapInit !== null && rawSnapInit !== currentPrice) ? rawSnapInit : snapshotPrevPrice;
+    priceChange = currentPrice - snapshotPrevPrice;
+    source = 'snapshot';
+  } else if (fav && currentPrice !== null) {
+    const favRefPrice = (favPriceChanged && favLastSeenPrice !== null && favLastSeenPrice !== currentPrice)
+      ? favLastSeenPrice
+      : ((favInitialPrice !== null && favInitialPrice !== currentPrice) ? favInitialPrice : null);
+    if (favRefPrice !== null) {
+      prevPrice = favRefPrice;
+      initialPrice = favInitialPrice ?? favRefPrice;
+      priceChange = currentPrice - favRefPrice;
+      source = 'favorite';
+    }
+  }
+
+  const hasPriceChange = priceChange !== null && priceChange !== 0;
+  const direction = hasPriceChange ? (priceChange < 0 ? 'drop' : 'rise') : null;
+
+  return {
+    hasPriceChange,
+    priceChange: hasPriceChange ? priceChange : null,
+    prevPrice: hasPriceChange ? prevPrice : null,
+    initialPrice: hasPriceChange ? initialPrice : null,
+    direction,
+    source,
+    backendPrevPrice,
+    backendInitialPrice,
+    backendPriceChange,
+    backendChangeType,
+    snapshotPrevPrice,
+    isFavorited,
+    favPriceChanged,
+    favStatusChanged,
+    hasUnreadFavChange,
+    favTargetHit,
+    favInitialPrice,
+    favLastSeenPrice
+  };
+}
+
+function getPriceChangeSourceLabel(source, prevPrice) {
+  const prevStr = prevPrice !== null ? `$${Number(prevPrice).toLocaleString()}` : '';
+  if (source === 'inline_drop') return `貼文原文標示價格調整（原 ${prevStr}）`;
+  if (source === 'db_history') return `資料庫追蹤價格異動（前次紀錄 ${prevStr}）`;
+  if (source === 'snapshot') return `相較上次造訪快取價格異動（上次 ${prevStr}）`;
+  if (source === 'favorite') return `相較蒐藏紀錄價格異動（原 ${prevStr}）`;
+  return prevStr ? `原價 ${prevStr}` : '';
+}
+
+function buildPriceChangeBadgeHtml(changeInfo, options = {}) {
+  if (!changeInfo) return '';
+  const { includeUnreadFav = true, includeTargetHit = false } = options;
+  const parts = [];
+
+  if (changeInfo.hasPriceChange && changeInfo.priceChange !== null && changeInfo.prevPrice !== null) {
+    const isDrop = changeInfo.priceChange < 0;
+    const badgeMod = isDrop ? 'fav-change-badge--drop' : 'fav-change-badge--rise';
+    const icon = isDrop ? '📉' : '📈';
+    const sign = isDrop ? '-' : '+';
+    const absDiff = Math.abs(changeInfo.priceChange).toLocaleString();
+    const prevStr = Number(changeInfo.prevPrice).toLocaleString();
+    const title = getPriceChangeSourceLabel(changeInfo.source, changeInfo.prevPrice);
+    parts.push(
+      `<span class="fav-change-badge ${badgeMod}" title="${escapeHtml(title)}">${icon} ${sign}$${escapeHtml(absDiff)} (原 $${escapeHtml(prevStr)})</span>`
+    );
+  }
+
+  if (includeUnreadFav) {
+    if (changeInfo.favPriceChanged) {
+      const lastSeenTip = changeInfo.favLastSeenPrice !== null
+        ? `蒐藏未讀：上次檢視為 $${Number(changeInfo.favLastSeenPrice).toLocaleString()}`
+        : '蒐藏價格有未讀變動';
+      parts.push(`<span class="fav-change-badge" title="${escapeHtml(lastSeenTip)}">🔔 價格變動</span>`);
+    }
+    if (changeInfo.favStatusChanged) {
+      parts.push(`<span class="fav-change-badge fav-change-badge--status" title="蒐藏貼文售出狀態有未讀變動">🔔 狀態變動</span>`);
+    }
+  }
+
+  if (includeTargetHit && changeInfo.favTargetHit) {
+    parts.push(`<span class="fav-change-badge fav-change-badge--drop">🎯 達目標價</span>`);
+  }
+
+  return parts.join('');
+}
+
+// ==========================================
 // Favorites ("我的蒐藏") Persistence & View
 // ==========================================
 
@@ -3610,9 +4009,26 @@ function saveFavorites(favMap) {
 
 function updateFavoritesBadge() {
   const badge = document.getElementById('tab-favorites-count');
-  if (!badge) return;
-  const count = Object.keys(loadFavorites()).length;
-  badge.textContent = count.toLocaleString();
+  const unreadBadge = document.getElementById('tab-favorites-unread');
+  const favMap = loadFavorites();
+  const favList = Object.values(favMap);
+
+  if (badge) {
+    badge.textContent = favList.length.toLocaleString();
+  }
+
+  if (unreadBadge) {
+    const unreadCount = favList.filter(f => f && (f.priceChanged || f.statusChanged)).length;
+    if (unreadCount > 0) {
+      unreadBadge.textContent = `${unreadCount.toLocaleString()} 異動`;
+      unreadBadge.title = `${unreadCount.toLocaleString()} 筆蒐藏有未讀價格或狀態變動`;
+      unreadBadge.classList.remove('hidden');
+    } else {
+      unreadBadge.textContent = '';
+      unreadBadge.removeAttribute('title');
+      unreadBadge.classList.add('hidden');
+    }
+  }
 }
 
 function getFavoriteEffectiveStatus(fav) {
@@ -3751,6 +4167,10 @@ function toggleFavorite(favKey) {
   updateFavoritesBadge();
   if (activeCategory === 'favorites') {
     renderFavoritesView();
+  } else if (activeCategory === 'mini_compare') {
+    updateMiniPriceChangeCount(favMap);
+  } else {
+    updateArticlesPriceChangeCount(favMap);
   }
 }
 
@@ -3783,6 +4203,7 @@ function updateFavoriteTargetPrice(favKey, value) {
     ? Math.round(parsed)
     : null;
   saveFavorites(favMap);
+  updateFavoritesBadge();
   renderFavoritesView();
 }
 
@@ -3809,6 +4230,7 @@ function markAllFavoritesSeen() {
     fav.statusChanged = false;
   });
   saveFavorites(favMap);
+  updateFavoritesBadge();
   renderFavoritesView();
 }
 
@@ -3920,6 +4342,14 @@ function renderFavoritesView() {
 
   if (emptyEl) emptyEl.classList.add('hidden');
 
+  const datasetItemMap = new Map();
+  if (rawData && Array.isArray(rawData.items)) {
+    rawData.items.forEach(it => {
+      const k = getFavKey(it);
+      if (k) datasetItemMap.set(k, it);
+    });
+  }
+
   let html = '';
   filtered.forEach(fav => {
     const favKey = fav.key || getFavKey(fav);
@@ -3928,15 +4358,17 @@ function renderFavoritesView() {
     const unavailable = isFavoriteUnavailable(fav);
     const curPrice = fav.currentPrice;
     const initPrice = fav.initialPrice;
+    const datasetItem = datasetItemMap.get(favKey) || { id: fav.id, item_index: fav.item_index, price: curPrice };
+    const changeInfo = getItemPriceChangeInfo(datasetItem, favMap);
 
     const { badgeClass, priceClass } = getStatusDisplayMeta(curStatus, unavailable);
 
     let changeBadgesHtml = '';
     if (fav.priceChanged) {
-      changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 whitespace-nowrap">價格變動</span>`;
+      changeBadgesHtml += `<span class="fav-change-badge">🔔 價格變動</span>`;
     }
     if (fav.statusChanged) {
-      changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 whitespace-nowrap">狀態變動</span>`;
+      changeBadgesHtml += `<span class="fav-change-badge fav-change-badge--status">🔔 狀態變動</span>`;
     }
     if (fav.missingInDataset) {
       changeBadgesHtml += `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap" title="此貼文已從目前資料集中移除（可能已刪文、404 或編輯為非販售文）">不在目前資料集</span>`;
@@ -3948,15 +4380,23 @@ function renderFavoritesView() {
 
     let priceDiffHtml = '';
     if (curPrice !== null && initPrice !== null && curPrice !== initPrice) {
-      const diff = curPrice - initPrice;
-      const diffColor = diff < 0 ? 'text-emerald-400' : 'text-rose-400';
-      const sign = diff > 0 ? '+' : '';
-      priceDiffHtml = `<div class="text-[11px] font-mono ${diffColor}">${sign}NT$ ${diff.toLocaleString()} (原 $${Number(initPrice).toLocaleString()})</div>`;
+      const favDiffInfo = {
+        hasPriceChange: true,
+        priceChange: curPrice - initPrice,
+        prevPrice: initPrice,
+        source: 'favorite'
+      };
+      priceDiffHtml = `<div class="mt-1">${buildPriceChangeBadgeHtml(favDiffInfo, { includeUnreadFav: false, includeTargetHit: false })}</div>`;
+      if (changeInfo.backendPrevPrice !== null && changeInfo.backendPrevPrice !== initPrice && changeInfo.backendPrevPrice !== curPrice) {
+        priceDiffHtml += `<div class="mt-0.5 text-[10px] font-mono text-slate-400">原文/前次紀錄 $${Number(changeInfo.backendPrevPrice).toLocaleString()}</div>`;
+      }
+    } else if (changeInfo.hasPriceChange && changeInfo.source !== 'favorite') {
+      priceDiffHtml = `<div class="mt-1">${buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: false, includeTargetHit: false })}</div>`;
     }
 
     let targetHitHtml = '';
     if (fav.targetPrice !== null && fav.targetPrice > 0 && curPrice !== null && curPrice <= fav.targetPrice) {
-      targetHitHtml = `<span class="inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 whitespace-nowrap">🎯 達目標價</span>`;
+      targetHitHtml = `<span class="fav-change-badge fav-change-badge--drop mt-1">🎯 達目標價</span>`;
     }
 
     const itemUrl = escapeHtml(fav.url || getItemUrl(fav));
@@ -4030,6 +4470,7 @@ window.resetAllFilters = resetAllFilters;
 window.applyFilters = applyFilters;
 window.onKeywordInput = onKeywordInput;
 window.toggleBargainFilter = toggleBargainFilter;
+window.togglePriceChangeQuickFilter = togglePriceChangeQuickFilter;
 window.changeSort = changeSort;
 window.prevPage = prevPage;
 window.nextPage = nextPage;

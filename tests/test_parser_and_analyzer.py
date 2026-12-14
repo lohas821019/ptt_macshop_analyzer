@@ -1,11 +1,15 @@
 import json
-import sys
 import os
+import sqlite3
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import analyzer
+import database
 import parser
 
 
@@ -139,7 +143,51 @@ class TestParserAccessoryAndModels(unittest.TestCase):
         )
         self.assertEqual(len(res_msrp), 1)
         self.assertEqual(res_msrp[0]["price"], 41500)
+        self.assertIsNone(res_msrp[0]["inline_prev_price"])
         self.assertEqual(json.loads(res_msrp[0]["quality_flags"]), [])
+
+    def test_inline_price_drop_extraction_and_false_positive_guards(self):
+        drop_cases = [
+            ("26,500 降價26000", 26000, 26500, 26500),
+            ("$14,000>$12,500", 12500, 14000, 14000),
+            ("18,900 > 17,900 > 再降為 16,900", 16900, 17900, 18900),
+            ("24000->22500->21500（已售出）", 21500, 22500, 24000),
+            ("21000（原22000降價）", 21000, 22000, 22000),
+            ("原價44,900→41,000->40,500-》40,000", 40000, 40500, 41000),
+            ("22000 11/03以調整售價20000", 20000, 22000, 22000),
+        ]
+        for raw_price, exp_price, exp_prev, exp_init in drop_cases:
+            with self.subTest(raw_price=raw_price):
+                res = self.parse(
+                    "[販售] 台北 iPhone 16 Pro 256G",
+                    f"[型號] iPhone 16 Pro\n[規格] 256G\n[售價] {raw_price}",
+                )
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["price"], exp_price)
+                self.assertEqual(res[0]["inline_prev_price"], exp_prev)
+                self.assertEqual(res[0]["inline_initial_price"], exp_init)
+                self.assertNotIn("價格欄含多個金額", json.loads(res[0]["quality_flags"]))
+
+        non_drop_cases = [
+            ("21500\n配合地點板橋面交 21000", 21000),
+            ("256GB: $22000 512GB: $26000", 22000),
+            ("購入價格：39,400 欲售價格：28,000", 39400),
+            ("18000，可議 原價21900，直營店舊換新17500購入", 18000),
+            ("26800 （$26500>>12/29前完成交易)", 26800),
+            ("三重自取NT$46500，不議價未售出會降價。 其他面交NT$47000。", 46500),
+            ("iPhone 16 Pro: NT$33000 AirPods 3: NT$ 3500 合售: NT$36000 請勿議價，賣不出會再降價", 33000),
+            ("iPhone 16 Pro : 30000 保護殼 ：6500 合售：35000 已降價 暫不議價", 30000),
+        ]
+        for raw_price, exp_price in non_drop_cases:
+            with self.subTest(raw_price=raw_price):
+                res = self.parse(
+                    "[販售] 台北 iPhone 16 Pro 256G",
+                    f"[型號] iPhone 16 Pro\n[規格] 256G\n[售價] {raw_price}",
+                )
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["price"], exp_price)
+                self.assertIsNone(res[0]["inline_prev_price"])
+                self.assertIsNone(res[0]["inline_initial_price"])
 
 
 class TestAnalyzerStats(unittest.TestCase):
@@ -404,6 +452,300 @@ class TestParserStatusSync(unittest.TestCase):
             pushes=[("seller01", "收訂"), ("seller01", "被放鳥 續賣")],
         )
         self.assertEqual(resumed_by_push[0]["status"], "販售中")
+
+
+class TestPriceChangeFieldsAndHistory(unittest.TestCase):
+    TS = 1795962448
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "macshop.db")
+        self.json_path = os.path.join(self.tmp_dir.name, "iphone_data.json")
+        self.data_js_path = os.path.join(self.tmp_dir.name, "data", "iphone_data.js")
+        self.web_js_path = os.path.join(self.tmp_dir.name, "web", "iphone_data.js")
+        self.patchers = [
+            mock.patch.object(database, "DB_DIR", self.tmp_dir.name),
+            mock.patch.object(database, "DB_PATH", self.db_path),
+            mock.patch.object(analyzer, "JSON_PATH", self.json_path),
+            mock.patch.object(analyzer, "JS_EXPORT_PATHS", [self.data_js_path, self.web_js_path]),
+        ]
+        for p in self.patchers:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patchers:
+            p.stop()
+        self.tmp_dir.cleanup()
+
+    def _make_item(self, aid, price, status="販售中", item_index=1, series="iPhone 16", model="iPhone 16 Pro", capacity="256G", raw_price=None, inline_prev=None, inline_init=None):
+        return {
+            "article_id": aid,
+            "device_type": "iphone",
+            "series": series,
+            "model": model,
+            "capacity": capacity,
+            "price": price,
+            "status": status,
+            "sold_in_title": 0,
+            "sold_in_body": 1 if status == "已售出" else 0,
+            "location": "台北",
+            "battery": 95,
+            "warranty": "已過保",
+            "date_str": "2026-12-01",
+            "timestamp": self.TS,
+            "url": f"https://www.ptt.cc/bbs/MacShop/{aid}.html",
+            "title": f"[販售] 台北 {model} {capacity}",
+            "raw_price_str": raw_price or str(price),
+            "quality_score": 100,
+            "quality_flags": "[]",
+            "item_index": item_index,
+            "inline_prev_price": inline_prev,
+            "inline_initial_price": inline_init,
+        }
+
+    def test_build_price_change_fields_contract(self):
+        # 1. No price change
+        self.assertEqual(
+            analyzer._build_price_change_fields({"price": 20000, "initial_price": 20000}),
+            {},
+        )
+        # 2. Inline drop (2-step and 3-step)
+        self.assertEqual(
+            analyzer._build_price_change_fields({
+                "price": 26000,
+                "initial_price": 26000,
+                "prev_price": None,
+                "inline_prev_price": 26500,
+                "inline_initial_price": 26500,
+            }),
+            {
+                "prev_price": 26500,
+                "initial_price": 26500,
+                "price_change": -500,
+                "price_change_type": "inline_drop",
+            },
+        )
+        self.assertEqual(
+            analyzer._build_price_change_fields({
+                "price": 21500,
+                "initial_price": 21500,
+                "prev_price": None,
+                "inline_prev_price": 22500,
+                "inline_initial_price": 24000,
+            }),
+            {
+                "prev_price": 22500,
+                "initial_price": 24000,
+                "price_change": -1000,
+                "price_change_type": "inline_drop",
+            },
+        )
+        # 3. DB history takes precedence over inline drop
+        self.assertEqual(
+            analyzer._build_price_change_fields({
+                "price": 25000,
+                "initial_price": 27000,
+                "prev_price": 26000,
+                "inline_prev_price": 26000,
+            }),
+            {
+                "prev_price": 26000,
+                "initial_price": 27000,
+                "price_change": -1000,
+                "price_change_type": "db_history",
+            },
+        )
+        # 4. DB round-trip falls back initial_price to prev_price when initial == price
+        self.assertEqual(
+            analyzer._build_price_change_fields({
+                "price": 26000,
+                "initial_price": 26000,
+                "prev_price": 25000,
+            }),
+            {
+                "prev_price": 25000,
+                "initial_price": 25000,
+                "price_change": 1000,
+                "price_change_type": "db_history",
+            },
+        )
+        # 5. Unpriced item omits price-change fields
+        self.assertEqual(
+            analyzer._build_price_change_fields({"price": None, "prev_price": 25000}),
+            {},
+        )
+
+    def test_migration_preserves_legacy_rows_and_tracks_recrawl_history(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("""
+            CREATE TABLE raw_articles (
+                article_id TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                query_keyword TEXT,
+                title TEXT,
+                author TEXT,
+                timestamp INTEGER,
+                raw_html TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                is_parsed INTEGER DEFAULT 1
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE parsed_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id TEXT NOT NULL,
+                device_type TEXT NOT NULL DEFAULT 'iphone',
+                series TEXT NOT NULL,
+                model TEXT NOT NULL,
+                capacity TEXT NOT NULL,
+                price INTEGER,
+                status TEXT NOT NULL,
+                sold_in_title INTEGER DEFAULT 0,
+                sold_in_body INTEGER DEFAULT 0,
+                location TEXT,
+                battery INTEGER,
+                date_str TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                raw_price_str TEXT,
+                quality_score INTEGER,
+                quality_flags TEXT,
+                warranty TEXT DEFAULT '已過保'
+            )
+        """)
+        conn.execute("""
+            INSERT INTO parsed_items
+            (article_id, device_type, series, model, capacity, price, status, date_str, timestamp, url, title, raw_price_str)
+            VALUES ('M.OLD.A.001', 'iphone', 'iPhone 16', 'iPhone 16 Pro', '256G', 28000, '販售中', '2026-12-01', ?, 'https://example.com', 'legacy', '28000')
+        """, (self.TS,))
+        conn.commit()
+        conn.close()
+
+        database.init_db()
+        rows = database.get_all_parsed_items()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price"], 28000)
+        self.assertIsNone(rows[0]["prev_price"])
+
+        # Re-crawl #1: price drops 28000 -> 26500
+        database.save_parsed_items([self._make_item("M.OLD.A.001", 26500, status="販售中")])
+        rows = database.get_all_parsed_items()
+        self.assertEqual(rows[0]["price"], 26500)
+        self.assertEqual(rows[0]["prev_price"], 28000)
+        self.assertEqual(rows[0]["initial_price"], 28000)
+        self.assertIsNotNone(rows[0]["price_changed_at"])
+
+        # Re-crawl #2: status changes to 已售出, price stays 26500 -> prev_price & initial_price preserved!
+        database.save_parsed_items([self._make_item("M.OLD.A.001", 26500, status="已售出")])
+        rows = database.get_all_parsed_items()
+        self.assertEqual(rows[0]["status"], "已售出")
+        self.assertEqual(rows[0]["price"], 26500)
+        self.assertEqual(rows[0]["prev_price"], 28000)
+        self.assertEqual(rows[0]["initial_price"], 28000)
+
+        # Re-crawl #3: another drop 26500 -> 25000 -> initial_price stays 28000, prev_price becomes 26500
+        database.save_parsed_items([self._make_item("M.OLD.A.001", 25000, status="販售中")])
+        rows = database.get_all_parsed_items()
+        self.assertEqual(rows[0]["price"], 25000)
+        self.assertEqual(rows[0]["prev_price"], 26500)
+        self.assertEqual(rows[0]["initial_price"], 28000)
+
+    def test_multi_item_history_and_analyzer_export(self):
+        database.init_db()
+
+        aid1 = "M.HIST.A.001"
+        database.save_raw_article(
+            aid1, f"https://www.ptt.cc/bbs/MacShop/{aid1}.html", "iPhone 16",
+            "[販售] 台北 iPhone 16 Pro 256G", "seller01", self.TS,
+            make_ptt_html("[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 27000"),
+        )
+        aid2 = "M.INL.A.002"
+        database.save_raw_article(
+            aid2, f"https://www.ptt.cc/bbs/MacShop/{aid2}.html", "iPhone 16",
+            "[販售] 台北 iPhone 16 Pro 256G", "seller02", self.TS - 10,
+            make_ptt_html("[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 26,500 降價26000"),
+        )
+        aid3 = "M.STBL.A.003"
+        database.save_raw_article(
+            aid3, f"https://www.ptt.cc/bbs/MacShop/{aid3}.html", "iPhone 16",
+            "[販售] 台北 iPhone 16 Pro 256G", "seller03", self.TS - 20,
+            make_ptt_html("[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 25000"),
+        )
+        aid4 = "M.MULT.A.004"
+        database.save_raw_article(
+            aid4, f"https://www.ptt.cc/bbs/MacShop/{aid4}.html", "iPhone 16",
+            "[販售] 台北 iPhone 16 / 15", "seller04", self.TS - 30,
+            make_ptt_html(
+                "[販售] 台北 iPhone 16 / 15",
+                "[型號]\n1. iPhone 16 Pro\n2. iPhone 15\n[規格]\n1. 256G\n2. 128G\n[售價]\n1. 30000\n2. 18000",
+            ),
+        )
+
+        analyzer.analyze()
+
+        # Simulate crawler refresh changing Article 1 from 27000 -> 25500 and Article 4 item 1 from 30000 -> 28500
+        database.update_raw_html(
+            aid1,
+            make_ptt_html("[販售] 台北 iPhone 16 Pro 256G", "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 25500"),
+            "[販售] 台北 iPhone 16 Pro 256G",
+        )
+        database.update_raw_html(
+            aid4,
+            make_ptt_html(
+                "[販售] 台北 iPhone 16 / 15",
+                "[型號]\n1. iPhone 16 Pro\n2. iPhone 15\n[規格]\n1. 256G\n2. 128G\n[售價]\n1. 28500\n2. 18000",
+            ),
+            "[販售] 台北 iPhone 16 / 15",
+        )
+        output = analyzer.analyze()
+
+        # Force reparse must preserve DB history on Article 1 and Article 4!
+        output_reparsed = analyzer.analyze(force_reparse=True)
+
+        for ds in (output, output_reparsed):
+            by_id = {it["id"]: it for it in ds["items"] if "item_index" not in it}
+            multi_items = [it for it in ds["items"] if it["id"] == aid4]
+            self.assertEqual(len(multi_items), 2)
+            self.assertEqual(multi_items[0]["item_index"], "1/2")
+            self.assertEqual(multi_items[0]["price"], 28500)
+            self.assertEqual(multi_items[0]["prev_price"], 30000)
+            self.assertEqual(multi_items[0]["initial_price"], 30000)
+            self.assertEqual(multi_items[0]["price_change"], -1500)
+            self.assertEqual(multi_items[0]["price_change_type"], "db_history")
+            self.assertEqual(multi_items[1]["item_index"], "2/2")
+            self.assertEqual(multi_items[1]["price"], 18000)
+            self.assertNotIn("prev_price", multi_items[1])
+
+            self.assertEqual(by_id[aid1]["price"], 25500)
+            self.assertEqual(by_id[aid1]["prev_price"], 27000)
+            self.assertEqual(by_id[aid1]["initial_price"], 27000)
+            self.assertEqual(by_id[aid1]["price_change"], -1500)
+            self.assertEqual(by_id[aid1]["price_change_type"], "db_history")
+
+            self.assertEqual(by_id[aid2]["price"], 26000)
+            self.assertEqual(by_id[aid2]["prev_price"], 26500)
+            self.assertEqual(by_id[aid2]["initial_price"], 26500)
+            self.assertEqual(by_id[aid2]["price_change"], -500)
+            self.assertEqual(by_id[aid2]["price_change_type"], "inline_drop")
+
+            self.assertEqual(by_id[aid3]["price"], 25000)
+            self.assertNotIn("prev_price", by_id[aid3])
+            self.assertNotIn("initial_price", by_id[aid3])
+            self.assertNotIn("price_change", by_id[aid3])
+            self.assertNotIn("price_change_type", by_id[aid3])
+
+        # Verify exported JSON and JS files contain the same price-change fields
+        with open(self.json_path, encoding="utf-8") as f:
+            exported_json = json.load(f)
+        json_by_id = {it["id"]: it for it in exported_json["items"] if "item_index" not in it}
+        self.assertEqual(json_by_id[aid1]["price_change_type"], "db_history")
+        self.assertEqual(json_by_id[aid2]["price_change_type"], "inline_drop")
+        with open(self.web_js_path, encoding="utf-8") as f:
+            js_text = f.read()
+        self.assertTrue(js_text.startswith("window.IPHONE_DATA = "))
+        js_obj = json.loads(js_text[len("window.IPHONE_DATA = "):-1])
+        self.assertEqual(len(js_obj["items"]), 5)
 
 
 if __name__ == "__main__":

@@ -249,12 +249,47 @@ def analyze_category_data(items, series_order, capacity_order):
     }
 
 
+def _build_price_change_fields(item):
+    """Build optional price-change export fields from DB history or inline post edits."""
+    price = item.get("price")
+    if price is None:
+        return {}
+
+    db_prev = item.get("prev_price")
+    db_initial = item.get("initial_price")
+    inline_prev = item.get("inline_prev_price")
+    inline_initial = item.get("inline_initial_price")
+
+    if db_prev is not None and db_prev != price:
+        initial_price = db_initial if (db_initial is not None and db_initial != price) else db_prev
+        return {
+            "prev_price": db_prev,
+            "initial_price": initial_price,
+            "price_change": price - db_prev,
+            "price_change_type": "db_history",
+        }
+
+    if inline_prev is not None and inline_prev != price:
+        initial_price = (
+            db_initial
+            if (db_initial is not None and db_initial != price)
+            else (inline_initial if (inline_initial is not None and inline_initial != price) else inline_prev)
+        )
+        return {
+            "prev_price": inline_prev,
+            "initial_price": initial_price,
+            "price_change": price - inline_prev,
+            "price_change_type": "inline_drop",
+        }
+
+    return {}
+
+
 def analyze(force_reparse=False):
     database.init_db()
 
     if force_reparse:
-        print("[*] Force re-parse requested. Clearing parsed items and resetting parse flags...")
-        database.clear_parsed_items()
+        print("[*] Force re-parse requested. Resetting parse flags (preserving price history)...")
         database.reset_parsed_status()
 
     unparsed_rows = database.get_unparsed_raw_articles()
@@ -267,6 +302,7 @@ def analyze(force_reparse=False):
             chunk = unparsed_rows[i:i + batch_size]
             batch_items = []
             batch_aids = []
+            aids_with_items = set()
             for r in chunk:
                 items = parser.parse_article_html(
                     article_id=r["article_id"],
@@ -276,12 +312,16 @@ def analyze(force_reparse=False):
                     timestamp=r["timestamp"],
                     raw_html=r["raw_html"],
                 )
-                batch_items.extend(items)
+                if items:
+                    batch_items.extend(items)
+                    aids_with_items.add(r["article_id"])
                 batch_aids.append(r["article_id"])
 
-            database.clear_parsed_items_for_articles(batch_aids)
+            empty_aids = [aid for aid in batch_aids if aid not in aids_with_items]
+            if empty_aids:
+                database.clear_parsed_items_for_articles(empty_aids)
             if batch_items:
-                database.save_parsed_items(batch_items)
+                database.save_parsed_items(batch_items, record_price_changes=not force_reparse)
                 total_saved += len(batch_items)
             database.mark_articles_as_parsed(batch_aids)
             processed = min(i + batch_size, total_unparsed)
@@ -346,6 +386,7 @@ def analyze(force_reparse=False):
         }
         if article_item_counts[aid] > 1:
             entry["item_index"] = f"{article_item_seen[aid]}/{article_item_counts[aid]}"
+        entry.update(_build_price_change_fields(it))
         table_items.append(entry)
 
     output_data = {

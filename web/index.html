@@ -32,7 +32,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=2.4">
+  <link rel="stylesheet" href="styles.css?v=2.5">
 </head>
 <body class="bg-[#0b0d11] text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white">
 
@@ -108,6 +108,7 @@
             <span class="nav-led" aria-hidden="true"></span>
             <i data-lucide="bookmark" class="w-4 h-4 shrink-0 nav-icon text-rose-400"></i>
             <span class="nav-label flex-1 text-left">我的蒐藏</span>
+            <span id="tab-favorites-unread" class="hidden nav-unread-badge tabular-nums shrink-0" title="有未讀的價格或狀態異動"></span>
             <span id="tab-favorites-count" class="nav-count tabular-nums shrink-0">0</span>
           </button>
         </div>
@@ -560,16 +561,21 @@
       <!-- Active filter chips & quick toggles banner -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div id="active-filter-chips" class="hidden"></div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button id="btn-toggle-bargain" onclick="toggleBargainFilter()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold transition">
             <i data-lucide="flame" class="w-3.5 h-3.5 text-emerald-400"></i>
             <span id="bargain-btn-text">🔥 只看超值撿漏好康 (低於行情)</span>
+          </button>
+          <button id="btn-toggle-price-change" type="button" onclick="togglePriceChangeQuickFilter()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition">
+            <i data-lucide="trending-down" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span id="price-change-btn-text">📉 僅看價格異動</span>
+            <span id="articles-price-change-count" class="px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 font-mono text-[10px] tabular-nums">0 筆</span>
           </button>
         </div>
       </div>
 
       <!-- Advanced Filter Controls -->
-      <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
+      <div class="id-well grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1">子機型</label>
           <select id="filter-model" onchange="applyFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500">
@@ -602,6 +608,17 @@
             <option value="暫售">🟡 僅看暫售 (保留中)</option>
             <option value="洽中">🟣 僅看洽中</option>
             <option value="販售中">🟢 僅看販售中 (掛售)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="filter-price-change" class="block text-xs font-medium text-slate-400 mb-1">價格異動</label>
+          <select id="filter-price-change" onchange="applyFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500">
+            <option value="ALL">全部價格</option>
+            <option value="CHANGED">📉📈 僅看價格異動</option>
+            <option value="DROP">📉 僅看降價</option>
+            <option value="RISE">📈 僅看漲價</option>
+            <option value="FAV_CHANGED">🔔 蒐藏未讀異動</option>
           </select>
         </div>
 
@@ -777,7 +794,7 @@
         </div>
 
         <!-- Filter Controls Bar -->
-        <div class="id-well grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+        <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
           <div>
             <label class="block text-[11px] font-medium text-slate-400 mb-1">連線版本</label>
             <select id="mini-filter-conn" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500">
@@ -808,6 +825,19 @@
               <option value="date_desc">成交日期：最新到最舊</option>
               <option value="price_asc">成交價格：由低到高</option>
               <option value="price_desc">成交價格：由高到低</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="mini-filter-price-change" class="block text-[11px] font-medium text-slate-400 mb-1">
+              價格異動 <span id="mini-price-change-count" class="ml-1 text-[10px] font-mono text-amber-300 tabular-nums"></span>
+            </label>
+            <select id="mini-filter-price-change" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500">
+              <option value="ALL">全部價格</option>
+              <option value="CHANGED">📉📈 僅看價格異動</option>
+              <option value="DROP">📉 僅看降價</option>
+              <option value="RISE">📈 僅看漲價</option>
+              <option value="FAV_CHANGED">🔔 蒐藏未讀異動</option>
             </select>
           </div>
 

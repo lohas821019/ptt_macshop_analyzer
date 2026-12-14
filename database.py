@@ -2,6 +2,7 @@ import sqlite3
 import os
 import threading
 import time
+from collections import defaultdict
 
 DB_DIR = os.path.join(os.path.dirname(__file__), "data")
 DB_PATH = os.path.join(DB_DIR, "macshop.db")
@@ -57,10 +58,17 @@ def init_db():
             raw_price_str TEXT,
             quality_score INTEGER,
             quality_flags TEXT,
+            warranty TEXT DEFAULT '已過保',
+            item_index INTEGER,
+            initial_price INTEGER,
+            prev_price INTEGER,
+            price_changed_at INTEGER,
+            inline_prev_price INTEGER,
+            inline_initial_price INTEGER,
             FOREIGN KEY(article_id) REFERENCES raw_articles(article_id)
         )
     """)
-    # Migration: check if device_type and warranty columns exist
+    # Migration: check if device_type, warranty, quality, and price-history columns exist
     cursor.execute("PRAGMA table_info(parsed_items)")
     cols = [row[1] for row in cursor.fetchall()]
     if "device_type" not in cols:
@@ -71,6 +79,18 @@ def init_db():
         cursor.execute("ALTER TABLE parsed_items ADD COLUMN quality_score INTEGER")
     if "quality_flags" not in cols:
         cursor.execute("ALTER TABLE parsed_items ADD COLUMN quality_flags TEXT")
+    if "item_index" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN item_index INTEGER")
+    if "initial_price" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN initial_price INTEGER")
+    if "prev_price" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN prev_price INTEGER")
+    if "price_changed_at" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN price_changed_at INTEGER")
+    if "inline_prev_price" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN inline_prev_price INTEGER")
+    if "inline_initial_price" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN inline_initial_price INTEGER")
 
     # Migration: check if is_parsed column exists in raw_articles
     cursor.execute("PRAGMA table_info(raw_articles)")
@@ -128,23 +148,24 @@ def clear_parsed_items_for_articles(article_ids):
     unique_ids = list(dict.fromkeys(aid for aid in (article_ids or []) if aid))
     if not unique_ids:
         return 0
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        deleted = 0
-        # Chunk below SQLite's 999-variable limit
-        for i in range(0, len(unique_ids), 500):
-            chunk = unique_ids[i:i + 500]
-            placeholders = ",".join("?" for _ in chunk)
-            cursor.execute(
-                f"DELETE FROM parsed_items WHERE article_id IN ({placeholders})",
-                chunk,
-            )
-            deleted += cursor.rowcount
-        conn.commit()
-        return deleted
-    finally:
-        conn.close()
+    with _WRITE_LOCK:
+        conn = get_connection()
+        try:
+            cursor = conn.cursor()
+            deleted = 0
+            # Chunk below SQLite's 999-variable limit
+            for i in range(0, len(unique_ids), 500):
+                chunk = unique_ids[i:i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                cursor.execute(
+                    f"DELETE FROM parsed_items WHERE article_id IN ({placeholders})",
+                    chunk,
+                )
+                deleted += cursor.rowcount
+            conn.commit()
+            return deleted
+        finally:
+            conn.close()
 
 def get_unparsed_raw_articles():
     conn = get_connection()
@@ -170,31 +191,171 @@ def reset_parsed_status():
     conn.commit()
     conn.close()
 
-def save_parsed_items(items):
+def _is_compatible_item(old_row, new_item):
+    if old_row["series"] != new_item.get("series"):
+        return False
+    old_cap = old_row["capacity"]
+    new_cap = new_item.get("capacity")
+    return old_cap == new_cap or old_cap == "未標示" or new_cap == "未標示"
+
+
+def _match_existing_items(new_items, old_rows):
+    """Match new parsed items of one article to previously saved rows without cross-item mismatches."""
+    if not old_rows:
+        return [None] * len(new_items)
+
+    if len(old_rows) == 1 and len(new_items) == 1:
+        old_row = old_rows[0]
+        new_item = new_items[0]
+        if old_row["device_type"] == new_item.get("device_type") or old_row["series"] == new_item.get("series"):
+            return [old_row]
+        return [None]
+
+    old_by_idx = {}
+    for pos, row in enumerate(old_rows, start=1):
+        idx = row["item_index"] if row["item_index"] is not None else pos
+        old_by_idx[idx] = row
+
+    matches = [None] * len(new_items)
+    used_old_ids = set()
+
+    for i, new_item in enumerate(new_items):
+        idx = new_item.get("item_index") or (i + 1)
+        candidate = old_by_idx.get(idx)
+        if candidate is not None and candidate["id"] not in used_old_ids and _is_compatible_item(candidate, new_item):
+            matches[i] = candidate
+            used_old_ids.add(candidate["id"])
+
+    for i, new_item in enumerate(new_items):
+        if matches[i] is not None:
+            continue
+        for candidate in old_rows:
+            if candidate["id"] in used_old_ids:
+                continue
+            if candidate["model"] == new_item.get("model") and _is_compatible_item(candidate, new_item):
+                matches[i] = candidate
+                used_old_ids.add(candidate["id"])
+                break
+
+    return matches
+
+
+def save_parsed_items(items, record_price_changes=True):
     if not items:
         return
-    conn = get_connection()
-    cursor = conn.cursor()
-    # Remove existing parsed items for these articles to prevent duplicate entries
-    article_ids = list({it['article_id'] for it in items})
-    cursor.executemany("DELETE FROM parsed_items WHERE article_id = ?", [(aid,) for aid in article_ids])
-    cursor.executemany("""
-        INSERT INTO parsed_items 
-        (article_id, device_type, series, model, capacity, price, status, sold_in_title, sold_in_body, 
-         location, battery, warranty, date_str, timestamp, url, title, raw_price_str,
-         quality_score, quality_flags)
-        VALUES 
-        (:article_id, :device_type, :series, :model, :capacity, :price, :status, :sold_in_title, :sold_in_body,
-         :location, :battery, :warranty, :date_str, :timestamp, :url, :title, :raw_price_str,
-         :quality_score, :quality_flags)
-    """, items)
-    conn.commit()
-    conn.close()
+    with _WRITE_LOCK:
+        conn = get_connection()
+        try:
+            cursor = conn.cursor()
+            items_by_aid = defaultdict(list)
+            for it in items:
+                items_by_aid[it["article_id"]].append(it)
+            article_ids = list(items_by_aid.keys())
+
+            existing_by_aid = defaultdict(list)
+            for i in range(0, len(article_ids), 500):
+                chunk = article_ids[i:i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                cursor.execute(
+                    f"""
+                    SELECT id, article_id, device_type, series, model, capacity, price,
+                           item_index, initial_price, prev_price, price_changed_at
+                    FROM parsed_items
+                    WHERE article_id IN ({placeholders})
+                    ORDER BY COALESCE(item_index, 0) ASC, id ASC
+                    """,
+                    chunk,
+                )
+                for row in cursor.fetchall():
+                    existing_by_aid[row["article_id"]].append(row)
+
+            now_ts = int(time.time())
+            enriched_items = []
+            for aid, new_items in items_by_aid.items():
+                matched_old = _match_existing_items(new_items, existing_by_aid.get(aid, []))
+                for idx, (new_it, old_row) in enumerate(zip(new_items, matched_old), start=1):
+                    item_index = new_it.get("item_index") or idx
+                    new_price = new_it.get("price")
+
+                    if old_row is not None:
+                        old_price = old_row["price"]
+                        old_initial = old_row["initial_price"] if old_row["initial_price"] is not None else old_price
+                        old_prev = old_row["prev_price"]
+                        old_changed_at = old_row["price_changed_at"]
+
+                        if old_price is not None and new_price is not None and new_price != old_price:
+                            if record_price_changes:
+                                initial_price = old_initial
+                                prev_price = old_price
+                                price_changed_at = now_ts
+                            elif old_prev is not None:
+                                initial_price = old_initial
+                                prev_price = old_prev
+                                price_changed_at = old_changed_at
+                            else:
+                                initial_price = new_price
+                                prev_price = None
+                                price_changed_at = None
+                        else:
+                            initial_price = old_initial if old_initial is not None else new_price
+                            prev_price = old_prev
+                            price_changed_at = old_changed_at
+                    else:
+                        initial_price = new_price
+                        prev_price = None
+                        price_changed_at = None
+
+                    row_dict = {
+                        "article_id": aid,
+                        "device_type": new_it.get("device_type", "iphone"),
+                        "series": new_it["series"],
+                        "model": new_it["model"],
+                        "capacity": new_it["capacity"],
+                        "price": new_price,
+                        "status": new_it["status"],
+                        "sold_in_title": new_it.get("sold_in_title", 0),
+                        "sold_in_body": new_it.get("sold_in_body", 0),
+                        "location": new_it.get("location"),
+                        "battery": new_it.get("battery"),
+                        "warranty": new_it.get("warranty", "已過保"),
+                        "date_str": new_it["date_str"],
+                        "timestamp": new_it["timestamp"],
+                        "url": new_it["url"],
+                        "title": new_it["title"],
+                        "raw_price_str": new_it.get("raw_price_str"),
+                        "quality_score": new_it.get("quality_score"),
+                        "quality_flags": new_it.get("quality_flags"),
+                        "item_index": item_index,
+                        "initial_price": initial_price,
+                        "prev_price": prev_price,
+                        "price_changed_at": price_changed_at,
+                        "inline_prev_price": new_it.get("inline_prev_price"),
+                        "inline_initial_price": new_it.get("inline_initial_price"),
+                    }
+                    enriched_items.append(row_dict)
+
+            # Replace existing parsed items for these articles after extracting price history
+            cursor.executemany("DELETE FROM parsed_items WHERE article_id = ?", [(aid,) for aid in article_ids])
+            cursor.executemany("""
+                INSERT INTO parsed_items 
+                (article_id, device_type, series, model, capacity, price, status, sold_in_title, sold_in_body, 
+                 location, battery, warranty, date_str, timestamp, url, title, raw_price_str,
+                 quality_score, quality_flags, item_index, initial_price, prev_price, price_changed_at,
+                 inline_prev_price, inline_initial_price)
+                VALUES 
+                (:article_id, :device_type, :series, :model, :capacity, :price, :status, :sold_in_title, :sold_in_body,
+                 :location, :battery, :warranty, :date_str, :timestamp, :url, :title, :raw_price_str,
+                 :quality_score, :quality_flags, :item_index, :initial_price, :prev_price, :price_changed_at,
+                 :inline_prev_price, :inline_initial_price)
+            """, enriched_items)
+            conn.commit()
+        finally:
+            conn.close()
 
 def get_all_parsed_items():
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM parsed_items ORDER BY timestamp DESC")
+    cursor.execute("SELECT * FROM parsed_items ORDER BY timestamp DESC, COALESCE(item_index, 0) ASC, id ASC")
     rows = cursor.fetchall()
     conn.close()
     return rows

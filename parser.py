@@ -273,6 +273,15 @@ K_PRICE_RE = re.compile(r"(?<![a-zA-Z\d])(\d{2,3})\s*k\b", re.IGNORECASE)
 DOTTED_PRICE_RE = re.compile(r"(?<!\d)([1-9])\.(\d{3,4})(?!\d)")
 BUNDLE_TITLE_PRICE_RE = re.compile(r"合售|合購|搭售|不拆售|不拆賣|不分售|整組|全套|一起帶|一起售|組合價|多件優惠")
 PRICE_DROP_WORDS = ("降", "改", "調降", "->", "-》", "→", "➡", "變成")
+PRICE_ARROW_RE = re.compile(
+    r"(?:\d[\d,]*|元|萬|k|K)\s*(?:-->|->|-》|→|➡|=>|={1,2}>|>{1,3}|＞{1,3})\s*(?:NT\$?|NTD|\$)?\s*(?:\d[\d,]{2,}|\d+(?:\.\d+)?\s*[萬kK])"
+)
+INLINE_DROP_RE = re.compile(
+    r"(?<!會再)(?<!會)(?<!不)(?:降價|降售|降至|降為|調降|直降|大降|現降|已降|自降|降到|降成|降賣|降\d|調整售價|以調整售價|已調整售價)"
+    r"|(?<![a-zA-Z])改售|改賣|改為\s*(?:NT\$?|NTD|\$)?\s*\d"
+    r"|[\(（]\s*原\s*(?:NT\$?|NTD|\$)?\s*\d"
+    r"|原欲售|原售價|原賣|原售"
+)
 CONDITIONAL_DISCOUNT_WORDS = ("配合", "面交", "自取", "今明", "今日", "不要贈品", "不含", "折", "減")
 
 # Realistic minimum price thresholds to prevent accessory prices from leaking into device stats.
@@ -707,9 +716,40 @@ def _strip_msrp_if_selling_price_remains(text):
     return text
 
 
-def extract_prices(price_str, body_text, series=None, allow_body_fallback=True):
+def _is_genuine_inline_drop(effective_text, distinct):
+    """Return True when distinct prices represent an edited price drop rather than multi-item/capacity/MSRP noise."""
+    if len(distinct) < 2:
+        return False
+    if (min(distinct) / max(distinct)) < 0.60:
+        return False
+
+    has_arrow = bool(PRICE_ARROW_RE.search(effective_text))
+    has_drop_kw = bool(INLINE_DROP_RE.search(effective_text))
+    if not (has_arrow or has_drop_kw):
+        return False
+
+    if not has_arrow:
+        if re.search(r"(?:^|\s)[12][\.、\)]", effective_text):
+            return False
+        cap_matches = {cap for pat, cap in CAPACITY_PATTERNS if pat.search(effective_text)}
+        if len(cap_matches) >= 2:
+            return False
+        if len(re.findall(r"[:：]\s*(?:NT\$?|NTD|\$)?\s*\d", effective_text)) >= 2:
+            return False
+        if (
+            BUNDLE_TITLE_PRICE_RE.search(effective_text)
+            and distinct[0] < max(distinct)
+            and not re.search(r"[\(（]\s*原|原欲售|原售價|原賣|原售", effective_text)
+        ):
+            return False
+
+    return True
+
+
+def extract_price_details(price_str, body_text, series=None, allow_body_fallback=True):
     """
-    Extract (resolved_price, distinct_candidates, is_conditional_or_drop, had_sub_threshold_price).
+    Extract (resolved_price, distinct_candidates, is_conditional_or_drop,
+             had_sub_threshold_price, inline_prev_price, inline_initial_price).
     """
     source_text = price_str or ""
     if not parse_price_candidates(source_text, min_val=100) and allow_body_fallback and body_text:
@@ -723,10 +763,10 @@ def extract_prices(price_str, body_text, series=None, allow_body_fallback=True):
     series_candidates = parse_price_candidates(effective_text, min_val=min_thresh)
 
     if not series_candidates:
-        return None, [], False, bool(low_candidates)
+        return None, [], False, bool(low_candidates), None, None
 
     distinct = list(dict.fromkeys(series_candidates))
-    is_drop = any(w in effective_text for w in PRICE_DROP_WORDS)
+    is_genuine_drop = _is_genuine_inline_drop(effective_text, distinct)
     is_cond_discount = (
         any(w in effective_text for w in CONDITIONAL_DISCOUNT_WORDS)
         and not any(sep in effective_text for sep in ("/", "／"))
@@ -736,11 +776,26 @@ def extract_prices(price_str, body_text, series=None, allow_body_fallback=True):
     )
 
     if len(distinct) >= 2:
-        if is_drop or is_cond_discount:
-            return min(distinct), distinct, True, False
-        return series_candidates[0], distinct, False, False
+        if is_genuine_drop or is_cond_discount:
+            resolved_price = min(distinct)
+            inline_prev_price = None
+            inline_initial_price = None
+            if is_genuine_drop:
+                higher = sorted(p for p in distinct if p > resolved_price)
+                if higher:
+                    inline_prev_price = higher[0]
+                    inline_initial_price = higher[-1]
+            return resolved_price, distinct, True, False, inline_prev_price, inline_initial_price
+        return series_candidates[0], distinct, False, False, None, None
 
-    return series_candidates[0], distinct, False, False
+    return series_candidates[0], distinct, False, False, None, None
+
+
+def extract_prices(price_str, body_text, series=None, allow_body_fallback=True):
+    """
+    Extract (resolved_price, distinct_candidates, is_conditional_or_drop, had_sub_threshold_price).
+    """
+    return extract_price_details(price_str, body_text, series=series, allow_body_fallback=allow_body_fallback)[:4]
 
 
 def extract_battery(text):
@@ -1033,7 +1088,14 @@ def parse_single_phone(
         model_str=item_model_str,
         spec_str=item_spec_str,
     )
-    price, distinct_candidates, is_drop_or_discount, had_sub_threshold_price = extract_prices(
+    (
+        price,
+        distinct_candidates,
+        is_drop_or_discount,
+        had_sub_threshold_price,
+        inline_prev_price,
+        inline_initial_price,
+    ) = extract_price_details(
         item_price_str,
         body_text,
         series=found_series,
@@ -1095,6 +1157,8 @@ def parse_single_phone(
         "raw_price_str": clean_text(raw_price_str),
         "quality_score": quality_score,
         "quality_flags": json.dumps(quality_flags, ensure_ascii=False),
+        "inline_prev_price": inline_prev_price,
+        "inline_initial_price": inline_initial_price,
     }
 
 
@@ -1228,6 +1292,7 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
                 warranty=warranty,
             )
             if parsed:
+                parsed["item_index"] = len(results) + 1
                 results.append(parsed)
         return results
 
@@ -1250,6 +1315,7 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
         warranty=warranty,
     )
     if parsed:
+        parsed["item_index"] = 1
         results.append(parsed)
 
     return results

@@ -424,6 +424,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-color: rgba(239, 68, 68, 0.35);
 }
 
+.fav-change-badge--status {
+  background-color: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.nav-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.2rem 0.45rem;
+  border-radius: 9999px;
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  white-space: nowrap;
+}
+
 .fav-inline-input {
   background-color: var(--id-well-bg);
   border: 1px solid var(--id-hairline);
