@@ -768,5 +768,378 @@ class TestPriceChangeFieldsAndHistory(unittest.TestCase):
         self.assertEqual(len(js_obj["items"]), 5)
 
 
+class TestIpadMiniApplePencilDetection(unittest.TestCase):
+    TS = 1795962448
+    URL = "https://www.ptt.cc/bbs/MacShop/M.1795962448.A.001.html"
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "macshop.db")
+        self.json_path = os.path.join(self.tmp_dir.name, "iphone_data.json")
+        self.data_js_path = os.path.join(self.tmp_dir.name, "data", "iphone_data.js")
+        self.web_js_path = os.path.join(self.tmp_dir.name, "web", "iphone_data.js")
+        self.patchers = [
+            mock.patch.object(database, "DB_DIR", self.tmp_dir.name),
+            mock.patch.object(database, "DB_PATH", self.db_path),
+            mock.patch.object(analyzer, "JSON_PATH", self.json_path),
+            mock.patch.object(analyzer, "JS_EXPORT_PATHS", [self.data_js_path, self.web_js_path]),
+        ]
+        for p in self.patchers:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patchers:
+            p.stop()
+        self.tmp_dir.cleanup()
+
+    def parse(self, title, body, aid="M.PENCIL.A.001"):
+        html = make_ptt_html(title, body)
+        return parser.parse_article_html(aid, self.URL, title, "seller01", self.TS, html)
+
+    def test_detects_apple_pencil_variants_and_generic_bundles(self):
+        cases = [
+            (
+                "[販售] 雙北 iPad mini 7 WiFi 128G + Pencil Pro",
+                "[型號] iPad mini 7 + Apple Pencil Pro\n[規格] 128G WiFi\n[售價] 17000",
+                "Apple Pencil Pro",
+            ),
+            (
+                "[販售] 頭份 (已售出)IPad mini7 wifi128g+applepen pro",
+                "[型號] iPad mini 7+applepen pro\n[規格] 128 wifi\n[售價] 15000",
+                "Apple Pencil Pro",
+            ),
+            (
+                "[販售] 台南 iPad mini 6 64G + Apple Pencil 2",
+                "[型號] iPad mini 6\n[規格] 64G WiFi\n[售價] 9000",
+                "Apple Pencil 2",
+            ),
+            (
+                "[販售] 竹北 Ipad mini 6 256g 灰 WiFi版 含 2代筆",
+                "[型號]\n1. iPad mini 6 256G\n2. Apple Pencil 【第 2 代】無盒\n[規格] WiFi 256G\n[售價] 10000",
+                "Apple Pencil 2",
+            ),
+            (
+                "[販售] 雙北 iPad mini 6 256G 太空灰& Apple Pencil 2",
+                "[型號]\n1. iPad mini 6\n2. Apple Pencil 第2代\n1+2 合賣不拆賣\n[規格] WiFi 256G\n[售價] $9500",
+                "Apple Pencil 2",
+            ),
+            (
+                "[販售] 桃園 iPad mini 6 64GB WiFi + 筆 已售出",
+                "[型號]\niPad mini (6th generation) WiFi\nApple Pencil 2 A2051\n[規格] 64GB\n[售價]\n三件合在一起賣\n$9000 已售出",
+                "Apple Pencil 2",
+            ),
+            (
+                "[販售] 雙北 iPad mini 5 64g+apple pencil 1",
+                "[型號] iPad mini 5 64g+apple pencil 1\n[規格] 64g\n[售價] 6000",
+                "Apple Pencil 1",
+            ),
+            (
+                "[販售] 台北 iPad mini 5 + pencil 一代筆",
+                "[型號] iPad mini 5 WiFi 64G\n[盒裝配件] 含 Apple Pencil 一代\n[售價] 4500",
+                "Apple Pencil 1",
+            ),
+            (
+                "[販售] 台北 iPad mini 7 128G+ Pencil USB-C",
+                "[型號] iPad mini 7 128G+ Pencil USB-C\n[售價] 13000",
+                "Apple Pencil (USB-C)",
+            ),
+            (
+                "[販售] 台北 iPad mini 7 128G 星光色",
+                "[型號] iPad mini 7 128G\n[規格] 128G WiFi\n[售價] 16000\n[商品照/補充說明] 買了typec充電的原廠筆一併附上",
+                None,  # Note: wait - typec充電的原廠筆 matches USB-C! Let's assert exact canonical label
+            ),
+            (
+                "[販售] 全國 iPad mini 5 64G +筆",
+                "[型號] iPad mini 5 + Apple pencil\n[規格] 64G\n[售價] 5000 含筆",
+                None,
+            ),
+            (
+                "[販售] 台北 iPad mini 6 64G",
+                "[型號] iPad mini 6\n[規格] 64G WiFi\n[盒裝配件] 盒裝齊全、筆、保護殼\n[售價] 9000",
+                None,
+            ),
+            (
+                "[販售] 台北 iPad mini6 wifi 256G 星光+筆",
+                "[型號] iPad mini 6 256G + apple pencil\n[規格] 256G WiFi\n[售價]\n13200\n(單買筆1800)",
+                None,
+            ),
+        ]
+        # Replace the typec case expected label accurately
+        cases[9] = (
+            "[販售] 台北 iPad mini 7 128G 星光色",
+            "[型號] iPad mini 7 128G\n[規格] 128G WiFi\n[售價] 16000\n[商品照/補充說明] 買了typec充電的原廠筆一併附上",
+            "Apple Pencil (USB-C)",
+        )
+        for title, body, expected_variant in cases:
+            with self.subTest(title=title):
+                res = self.parse(title, body)
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["device_type"], "ipad_mini")
+                self.assertTrue(res[0]["has_apple_pencil"], f"Expected True for {title}")
+                self.assertEqual(res[0]["apple_pencil"], expected_variant)
+
+    def test_avoids_false_positives_negations_addons_third_party_and_noise(self):
+        negative_cases = [
+            # Explicit negations
+            ("[販售] 台北 iPad mini 6 64G 太空灰", "[型號] iPad mini 6\n[規格] 64G WiFi\n[盒裝配件] 附皮套 透明保護殼（無筆）\n[售價] 8000"),
+            ("[販售] 台北 iPad mini 7 128G", "[型號] iPad mini 7\n[規格] 128G WiFi\n[售價] 12500 不含筆"),
+            ("[販售] 桃園 iPad mini 6 64G", "[型號] iPad mini 6\n[規格] 64G WiFi\n[盒裝配件] 缺筆與充電線\n[售價] 7500"),
+            ("[販售] 台北 iPad mini 5 64G", "[型號] iPad mini 5 + Apple Pencil 1（筆已售出）\n[規格] 64G\n[售價] iPad 4500 / 筆已售出"),
+            # Optional add-on
+            ("[販售] 全國 iPad mini 7 128G", "[型號] iPad mini 7\n[規格] 128G WiFi\n[售價] 14000\n可3750加購Apple Pencil Pro"),
+            ("[販售] 售出 iPad mini 5 WiFi 64G", "[型號] iPad mini 5\n[規格] 64G\n[售價] $4,800（含一代筆6,000）\n[商品照/補充說明] 沒有附筆，一代筆可另售1200。"),
+            # Split pricing where extracted price is bare iPad
+            ("[販售] 全國 iPad mini 7 WiFi + Apple Pencil", "[型號]\n1. iPad mini 7 128G\n2. Apple Pencil Pro\n[售價]\n不含Pencil Pro 送UAG支架保護殼，$19900\n含Pencil Pro 送UAG支架保護殼，$22900"),
+            ("[販售] 雙北 iPad mini 7 WiFi + Apple Pencil Pro", "[型號] iPad mini 7 WiFi + Apple Pencil Pro\n[規格] 128G\n[售價] 17000/3000 合購18500"),
+            ("[販售] 台中 iPad mini 5 WiFi 64G + Apple Pencil", "[型號] iPad mini 5 WiFi + Apple Pencil 1\n[規格] 64G\n[售價] iPad 4000 / 筆 1300 / 兩件合售 5000"),
+            # Noise / condition / case / box-only / PTT template
+            ("[販售] 台北 iPad mini 7 128G", "[型號] iPad mini 7\n[規格] 128G\n[盒裝配件] 保護殼(有筆槽)，可放筆\n[售價] 13000\n[商品照/補充說明] 吸附Apple Pencil 的正常使用痕跡，平時寫筆記用，每一張照片皆需與清晰易見的實體紙筆手寫 PTT ID一起入鏡"),
+            ("[販售] 台北 iPad mini 6 64G", "[型號] iPad mini 6\n[規格] 64G\n[盒裝配件] 盒子遺失僅筆的紙盒有留\n[售價] 9000"),
+            ("[販售] 台中 iPad mini 6 256G", "[型號] iPad mini 6\n[規格] 256G\n[售價] 10000\n[商品照/補充說明] mini 6代不支援新購入的Pencil Pro 所以售出"),
+            # Third-party styluses
+            ("[販售] 雙北 林口 iPad mini 6 + 副廠pencil", "[型號] iPad mini 6\n[規格] 64G\n[售價] 9000"),
+            ("[販售] 基隆 二手iPad mini5 64G 含筆", "[型號] iPad mini 5代 + Adonit Note +\n[規格] 64G\n[盒裝配件] 平板，充電線，Adonit Note +\n[售價] 4500"),
+            ("[販售] 雙北 iPad mini 6 64G", "[型號] iPad mini 6\n[規格] 64G\n[盒裝配件] 附一支 penova\nl ax 筆\n[售價] 8200"),
+        ]
+        for title, body in negative_cases:
+            with self.subTest(title=title):
+                res = self.parse(title, body)
+                self.assertEqual(len(res), 1)
+                self.assertEqual(res[0]["device_type"], "ipad_mini")
+                self.assertFalse(res[0]["has_apple_pencil"], f"Unexpected True for {title}")
+                self.assertIsNone(res[0]["apple_pencil"])
+
+        # Standalone Pencil post must still be rejected
+        self.assertEqual(
+            self.parse("[販售] 新竹 mini8 Apple Pencil Pro", "[型號] Apple Pencil Pro\n[規格] 適用 iPad mini 8\n[售價] 3200"),
+            [],
+        )
+
+    def test_multi_item_scoping_and_non_mini_exclusion(self):
+        # Multi-item post: iPad mini 7 + separate Apple Pencil Pro item -> iPad mini has_apple_pencil=False
+        multi_separate = self.parse(
+            "[販售] 桃園 iPad mini 7/iPad Air M2/pencil",
+            "[型號]\n1. iPad mini 7 128GB\n2. iPad Air M2 11吋 128GB\n3. Apple Pencil Pro\n[售價]\n1. 14000\n2. 12500\n3. 3000",
+        )
+        self.assertEqual(len(multi_separate), 1)
+        self.assertEqual(multi_separate[0]["series"], "iPad mini 7")
+        self.assertFalse(multi_separate[0]["has_apple_pencil"])
+        self.assertIsNone(multi_separate[0]["apple_pencil"])
+
+        # Multi-item post: item 1 has Pencil 2, item 2 does not
+        multi_partial = self.parse(
+            "[販售] 高雄 iPad mini 6/7 LTE",
+            "[型號]\n1. iPad mini 6 64G LTE + pencil2\n2. iPad mini 7 256G LTE\n[售價]\n1. 9500\n2. 16000",
+        )
+        self.assertEqual(len(multi_partial), 2)
+        self.assertTrue(multi_partial[0]["has_apple_pencil"])
+        self.assertEqual(multi_partial[0]["apple_pencil"], "Apple Pencil 2")
+        self.assertFalse(multi_partial[1]["has_apple_pencil"])
+        self.assertIsNone(multi_partial[1]["apple_pencil"])
+
+        # iPad Pro bundle should keep has_apple_pencil=False per ipad_mini scope
+        ipad_pro = self.parse(
+            "[販售] 台北 iPad Pro 11吋 M4 256G + Apple Pencil Pro",
+            "[型號] iPad Pro 11吋 M4 256G + Apple Pencil Pro\n[售價] 32000",
+        )
+        self.assertEqual(len(ipad_pro), 1)
+        self.assertEqual(ipad_pro[0]["device_type"], "ipad_pro")
+        self.assertFalse(ipad_pro[0]["has_apple_pencil"])
+        self.assertIsNone(ipad_pro[0]["apple_pencil"])
+
+    def test_db_persistence_and_analyzer_export_with_apple_pencil(self):
+        database.init_db()
+        database.save_raw_article(
+            "M.MINI.A.001",
+            "https://www.ptt.cc/bbs/MacShop/M.MINI.A.001.html",
+            "iPad mini",
+            "[販售] 台北 iPad mini 7 128G + Apple Pencil Pro",
+            "seller01",
+            self.TS,
+            make_ptt_html(
+                "[販售] 台北 iPad mini 7 128G + Apple Pencil Pro",
+                "[型號] iPad mini 7 + Apple Pencil Pro\n[規格] 128G WiFi\n[售價] 17000",
+            ),
+        )
+        database.save_raw_article(
+            "M.MINI.A.002",
+            "https://www.ptt.cc/bbs/MacShop/M.MINI.A.002.html",
+            "iPad mini",
+            "[販售] 台北 iPad mini 7 128G",
+            "seller02",
+            self.TS - 10,
+            make_ptt_html(
+                "[販售] 台北 iPad mini 7 128G",
+                "[型號] iPad mini 7\n[規格] 128G WiFi\n[售價] 13000 不含筆",
+            ),
+        )
+
+        output = analyzer.analyze()
+        by_id = {it["id"]: it for it in output["items"]}
+        self.assertIs(by_id["M.MINI.A.001"]["has_apple_pencil"], True)
+        self.assertEqual(by_id["M.MINI.A.001"]["apple_pencil"], "Apple Pencil Pro")
+        self.assertIs(by_id["M.MINI.A.002"]["has_apple_pencil"], False)
+        self.assertIsNone(by_id["M.MINI.A.002"]["apple_pencil"])
+
+        # Force reparse preserves fields in exported JSON and JS
+        reparsed = analyzer.analyze(force_reparse=True)
+        by_id_reparsed = {it["id"]: it for it in reparsed["items"]}
+        self.assertIs(by_id_reparsed["M.MINI.A.001"]["has_apple_pencil"], True)
+        self.assertEqual(by_id_reparsed["M.MINI.A.001"]["apple_pencil"], "Apple Pencil Pro")
+        self.assertIs(by_id_reparsed["M.MINI.A.002"]["has_apple_pencil"], False)
+        self.assertIsNone(by_id_reparsed["M.MINI.A.002"]["apple_pencil"])
+
+        with open(self.json_path, encoding="utf-8") as f:
+            exported = json.load(f)
+        json_by_id = {it["id"]: it for it in exported["items"]}
+        self.assertIs(json_by_id["M.MINI.A.001"]["has_apple_pencil"], True)
+        self.assertEqual(json_by_id["M.MINI.A.001"]["apple_pencil"], "Apple Pencil Pro")
+
+
+class TestSameAuthorRepostChains(unittest.TestCase):
+    TS = 1790000000
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "macshop.db")
+        self.json_path = os.path.join(self.tmp_dir.name, "iphone_data.json")
+        self.data_js_path = os.path.join(self.tmp_dir.name, "data", "iphone_data.js")
+        self.web_js_path = os.path.join(self.tmp_dir.name, "web", "iphone_data.js")
+        self.patchers = [
+            mock.patch.object(database, "DB_DIR", self.tmp_dir.name),
+            mock.patch.object(database, "DB_PATH", self.db_path),
+            mock.patch.object(analyzer, "JSON_PATH", self.json_path),
+            mock.patch.object(analyzer, "JS_EXPORT_PATHS", [self.data_js_path, self.web_js_path]),
+        ]
+        for p in self.patchers:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patchers:
+            p.stop()
+        self.tmp_dir.cleanup()
+
+    def _save_post(self, aid, author, ts, title, body, keyword="iPhone 16"):
+        database.save_raw_article(
+            aid,
+            f"https://www.ptt.cc/bbs/MacShop/{aid}.html",
+            keyword,
+            title,
+            author,
+            ts,
+            make_ptt_html(title, body, author=author),
+        )
+
+    def test_repost_chain_export_same_price_price_change_and_inline_coexistence(self):
+        database.init_db()
+        day = 86400
+
+        # 3-post chain by same author (different nickname formatting) with same-price repost then drop + inline edit
+        self._save_post(
+            "M.REP.A.001", "SellerOne (NickA)", self.TS,
+            "[販售] 台北 iPhone 16 Pro 256G 黑",
+            "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 30000",
+        )
+        self._save_post(
+            "M.REP.A.002", "sellerone", self.TS + 10 * day,
+            "[販售] 台北 iPhone 16 Pro 256G 黑",
+            "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 30000",
+        )
+        self._save_post(
+            "M.REP.A.003", "SellerOne (NickB)", self.TS + 22 * day,
+            "[販售] 台北 iPhone 16 Pro 256G 黑 (已售出)",
+            "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 29000 -> 28000",
+        )
+
+        # Standalone item by different author
+        self._save_post(
+            "M.SOLO.A.001", "OtherUser", self.TS + 5 * day,
+            "[販售] 台北 iPhone 16 Pro 256G 白",
+            "[型號] iPhone 16 Pro\n[規格] 256G\n[售價] 29500",
+        )
+
+        output = analyzer.analyze()
+        by_id = {it["id"]: it for it in output["items"]}
+
+        p1, p2, p3 = by_id["M.REP.A.001"], by_id["M.REP.A.002"], by_id["M.REP.A.003"]
+        solo = by_id["M.SOLO.A.001"]
+
+        # Standalone post omits repost_* fields
+        self.assertNotIn("repost_count", solo)
+        self.assertNotIn("repost_total", solo)
+        self.assertNotIn("repost_price_change", solo)
+
+        # Chain item 1
+        self.assertEqual(p1["repost_count"], 1)
+        self.assertEqual(p1["repost_total"], 3)
+        self.assertIsNone(p1["repost_prev_id"])
+        self.assertIsNone(p1["repost_prev_date"])
+        self.assertIsNone(p1["repost_prev_price"])
+        self.assertEqual(p1["repost_initial_price"], 30000)
+        self.assertIsNone(p1["repost_price_change"])
+
+        # Chain item 2 (same-price repost)
+        self.assertEqual(p2["repost_count"], 2)
+        self.assertEqual(p2["repost_total"], 3)
+        self.assertEqual(p2["repost_prev_id"], "M.REP.A.001")
+        self.assertEqual(p2["repost_prev_date"], p1["date"])
+        self.assertEqual(p2["repost_prev_price"], 30000)
+        self.assertEqual(p2["repost_initial_price"], 30000)
+        self.assertEqual(p2["repost_price_change"], 0)
+
+        # Chain item 3 (repost drop AND inline drop coexist independently)
+        self.assertEqual(p3["repost_count"], 3)
+        self.assertEqual(p3["repost_total"], 3)
+        self.assertEqual(p3["repost_prev_id"], "M.REP.A.002")
+        self.assertEqual(p3["repost_prev_date"], p2["date"])
+        self.assertEqual(p3["repost_prev_price"], 30000)
+        self.assertEqual(p3["repost_initial_price"], 30000)
+        self.assertEqual(p3["repost_price_change"], -2000)
+        self.assertEqual(p3["price_change_type"], "inline_drop")
+        self.assertEqual(p3["price_change"], -1000)
+        self.assertEqual(p3["prev_price"], 29000)
+
+    def test_repost_chain_false_positive_guards(self):
+        day = 86400
+        base_items = [
+            # 1. Sold post breaks chain; subsequent 2 posts form their own 2-post chain
+            {"id": 1, "article_id": "M.S.1", "author": "u_sold", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 18000, "status": "已售出", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            {"id": 2, "article_id": "M.S.2", "author": "u_sold", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 17000, "status": "販售中", "timestamp": self.TS + 15 * day, "date_str": "2026-10-05", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            {"id": 3, "article_id": "M.S.3", "author": "u_sold", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 16500, "status": "販售中", "timestamp": self.TS + 25 * day, "date_str": "2026-10-15", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            # 2. > 90 day gap breaks chain
+            {"id": 4, "article_id": "M.G.1", "author": "u_gap", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 18000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            {"id": 5, "article_id": "M.G.2", "author": "u_gap", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 16000, "status": "販售中", "timestamp": self.TS + 95 * day, "date_str": "2026-12-24", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            # 3. iPad mini has_apple_pencil mismatch breaks chain
+            {"id": 6, "article_id": "M.P.1", "author": "u_pen", "device_type": "ipad_mini", "model": "iPad mini 6 (WiFi)", "capacity": "64G", "price": 10000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] iPad mini 6 64G + Pencil 2", "warranty": "已過保", "has_apple_pencil": True, "apple_pencil": "Apple Pencil 2"},
+            {"id": 7, "article_id": "M.P.2", "author": "u_pen", "device_type": "ipad_mini", "model": "iPad mini 6 (WiFi)", "capacity": "64G", "price": 8000, "status": "販售中", "timestamp": self.TS + 12 * day, "date_str": "2026-10-02", "title": "[販售] iPad mini 6 64G", "warranty": "已過保", "has_apple_pencil": False, "apple_pencil": None},
+            # 4. Brand-new vs used breaks chain
+            {"id": 8, "article_id": "M.C.1", "author": "u_cond", "device_type": "iphone", "model": "iPhone 16 Pro", "capacity": "256G", "price": 36000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] 全新 iPhone 16 Pro 256G", "warranty": "全新/未開通"},
+            {"id": 9, "article_id": "M.C.2", "author": "u_cond", "device_type": "iphone", "model": "iPhone 16 Pro", "capacity": "256G", "price": 33000, "status": "販售中", "timestamp": self.TS + 10 * day, "date_str": "2026-09-30", "title": "[販售] 二手 iPhone 16 Pro 256G", "warranty": "原廠保內"},
+            # 5. Conflicting color in title breaks chain (including 沙漠金 vs 黑)
+            {"id": 10, "article_id": "M.K.1", "author": "u_col", "device_type": "iphone", "model": "iPhone 16 Pro", "capacity": "256G", "price": 35000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] 台中 iPhone 16 Pro 256G 黑色", "warranty": "已過保"},
+            {"id": 11, "article_id": "M.K.2", "author": "u_col", "device_type": "iphone", "model": "iPhone 16 Pro", "capacity": "256G", "price": 35500, "status": "販售中", "timestamp": self.TS + 15 * day, "date_str": "2026-10-05", "title": "[販售] 台中 iPhone 16 Pro 256G 沙漠金", "warranty": "已過保"},
+            # 6. Missing / empty author does not link
+            {"id": 12, "article_id": "M.N.1", "author": None, "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 18000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            {"id": 13, "article_id": "M.N.2", "author": "", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 17000, "status": "販售中", "timestamp": self.TS + 10 * day, "date_str": "2026-09-30", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            # 7. Rapid <1h duplicate at identical price is not linked
+            {"id": 14, "article_id": "M.D.1", "author": "u_dup", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 18000, "status": "販售中", "timestamp": self.TS, "date_str": "2026-09-20", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+            {"id": 15, "article_id": "M.D.2", "author": "u_dup", "device_type": "iphone", "model": "iPhone 15", "capacity": "128G", "price": 18000, "status": "販售中", "timestamp": self.TS + 600, "date_str": "2026-09-20", "title": "[販售] iPhone 15 128G", "warranty": "已過保"},
+        ]
+
+        analyzer.annotate_repost_chains(base_items)
+        by_aid = {it["article_id"]: it for it in base_items}
+
+        # Sold post isolated; subsequent 2 posts linked
+        self.assertNotIn("_repost_fields", by_aid["M.S.1"])
+        self.assertEqual(by_aid["M.S.2"]["_repost_fields"]["repost_count"], 1)
+        self.assertEqual(by_aid["M.S.2"]["_repost_fields"]["repost_total"], 2)
+        self.assertEqual(by_aid["M.S.3"]["_repost_fields"]["repost_count"], 2)
+        self.assertEqual(by_aid["M.S.3"]["_repost_fields"]["repost_price_change"], -500)
+
+        # All other broken pairs stay standalone
+        for aid in ("M.G.1", "M.G.2", "M.P.1", "M.P.2", "M.C.1", "M.C.2", "M.K.1", "M.K.2", "M.N.1", "M.N.2", "M.D.1", "M.D.2"):
+            self.assertNotIn("_repost_fields", by_aid[aid], f"{aid} should not be linked into a repost chain")
+
+
 if __name__ == "__main__":
     unittest.main()

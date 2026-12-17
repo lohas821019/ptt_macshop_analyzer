@@ -32,7 +32,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=2.5">
+  <link rel="stylesheet" href="styles.css?v=2.8">
 </head>
 <body class="bg-[#0b0d11] text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white">
 
@@ -99,6 +99,17 @@
               <span id="tab-ipad-pro-count" class="nav-count tabular-nums shrink-0">--</span>
             </button>
           </div>
+        </div>
+
+        <!-- Historical Market Charts -->
+        <div>
+          <div class="sidebar-section-label px-2.5 mb-2">歷史統計 · ANALYTICS</div>
+          <button id="tab-history-stats" type="button" onclick="switchCategory('history_stats')" data-category="history_stats" data-tone="emerald" class="category-tab sidebar-nav-item w-full">
+            <span class="nav-led" aria-hidden="true"></span>
+            <i data-lucide="candlestick-chart" class="w-4 h-4 shrink-0 nav-icon text-emerald-400"></i>
+            <span class="nav-label flex-1 text-left">歷史成交統計</span>
+            <span class="nav-pill nav-pill--emerald shrink-0">K線走勢</span>
+          </button>
         </div>
 
         <!-- Personal Watchlist -->
@@ -375,124 +386,6 @@
       </div>
     </div>
 
-    <!-- Price Range Candlestick Chart (Full Width) -->
-    <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-        <div>
-          <h2 class="text-base font-semibold text-white flex items-center">
-            <i data-lucide="candlestick-chart" class="w-4 h-4 mr-2 text-sky-400"></i>
-            各機型成交行情 K 線蠟燭圖 (Candlestick)
-          </h2>
-          <!-- Custom Visual Candlestick Legend -->
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 mt-1.5">
-            <span class="flex items-center">
-              <span class="w-3 h-3 bg-emerald-500/80 border border-emerald-400 rounded-sm mr-1.5 inline-block"></span>
-              蠟燭實體：25% ~ 75% 集中成交區 (IQR)
-            </span>
-            <span class="flex items-center">
-              <span class="w-3 h-0.5 bg-emerald-400 mr-1.5 inline-block"></span>
-              上下影線：最高價 ～ 最低價
-            </span>
-            <span class="flex items-center">
-              <span class="w-3 h-0.5 bg-white mr-1.5 inline-block"></span>
-              白橫線：成交中位數
-            </span>
-            <span class="flex items-center">
-              <span class="w-2.5 h-2.5 rounded-full bg-sky-400 border border-slate-900 mr-1.5 inline-block"></span>
-              藍圓點：掛售中位數
-            </span>
-            <span class="flex items-center">
-              <span class="w-3 h-3 bg-amber-500/35 border border-dashed border-amber-400 rounded-sm mr-1.5 inline-block"></span>
-              虛線琥珀框：樣本偏少 (&lt;5筆)
-            </span>
-            <span class="text-slate-500 text-[11px]">(點擊蠟燭可直接篩選下方明細)</span>
-          </div>
-        </div>
-        <div class="flex items-center space-x-2">
-          <select id="chart-series-filter" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500">
-            <option value="ALL">全部系列</option>
-            <option value="iPhone 18">iPhone 18</option>
-            <option value="iPhone 17">iPhone 17</option>
-            <option value="iPhone 16">iPhone 16</option>
-            <option value="iPhone 15">iPhone 15</option>
-            <option value="iPhone 14">iPhone 14</option>
-            <option value="iPhone 13">iPhone 13</option>
-          </select>
-          <select id="chart-size-filter" class="hidden bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500" aria-label="iPad Pro 螢幕尺寸"></select>
-        </div>
-      </div>
-      <div class="relative h-96 w-full">
-        <canvas id="priceRangeChart"></canvas>
-        <div id="price-chart-empty" class="chart-empty-overlay hidden">
-          <span class="text-sm font-medium text-slate-300">所選時間區間內尚無有效成交行情數據</span>
-          <span class="text-xs text-slate-500 mt-1">請嘗試放寬上方時間範圍或切換系列篩選</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 2-Column Grid: Trend Chart (Left) & Generation Price Gap Chart (Right) -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <!-- Left: Monthly Price Trend -->
-      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
-        <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 id="trend-chart-title" class="text-base font-semibold text-white flex items-center">
-                <i data-lucide="trending-up" class="w-4 h-4 mr-2 text-emerald-400"></i>
-                月度成交中位數走勢 (折舊軌跡)
-              </h2>
-              <p id="trend-chart-sub" class="text-xs text-slate-400 mt-0.5">月度成交價 (NT$) 歷史走勢（游標可檢視單月樣本數）</p>
-            </div>
-            <div class="flex items-center space-x-2">
-              <select id="trend-metric-filter" onchange="onTrendMetricChange()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500">
-                <option value="median" selected>月度中位數 (抗離群)</option>
-                <option value="avg">月度平均價</option>
-              </select>
-            </div>
-          </div>
-          <div class="relative h-80 w-full">
-            <canvas id="trendChart"></canvas>
-            <div id="trend-chart-empty" class="chart-empty-overlay hidden">
-              <span class="text-sm font-medium text-slate-300">所選時間區間內尚無足夠的歷史月度成交資料</span>
-              <span class="text-xs text-slate-500 mt-1">可切換為更長的時間範圍檢視折舊軌跡</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Right: Generation Price Gap Comparison Chart -->
-      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
-        <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 id="gap-chart-title" class="text-base font-semibold text-white flex items-center">
-                <i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>
-                歷代成交行情與世代價差比較
-              </h2>
-              <p id="gap-chart-sub" class="text-xs text-slate-400 mt-0.5">比較相鄰世代成交基準與跨代價差</p>
-            </div>
-            <div class="flex items-center space-x-2">
-              <select id="gap-spec-filter" onchange="renderGenerationGapChart()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-purple-500">
-                <option value="BASE_128G" selected>標準版 128G (熱門基準)</option>
-                <option value="OVERALL">全系列成交</option>
-                <option value="PRO_256G">Pro 256G (旗艦熱門)</option>
-                <option value="PRO_MAX_256G">Pro Max 256G (頂級旗艦)</option>
-                <option value="AVG">全系列成交均價</option>
-              </select>
-            </div>
-          </div>
-          <div class="relative h-80 w-full">
-            <canvas id="generationGapChart"></canvas>
-            <div id="gap-chart-empty" class="chart-empty-overlay hidden">
-              <span class="text-sm font-medium text-slate-300">所選規格在當前時間區間內無已成交紀錄</span>
-              <span class="text-xs text-slate-500 mt-1">請切換規格或放寬時間範圍</span>
-            </div>
-          </div>
-          <div id="gap-summary-cards" class="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2 text-xs"></div>
-        </div>
-      </div>
-    </div>
-
     <!-- Grouped Price Stats Summary Table -->
     <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
@@ -571,6 +464,11 @@
             <span id="price-change-btn-text">📉 僅看價格異動</span>
             <span id="articles-price-change-count" class="px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 font-mono text-[10px] tabular-nums">0 筆</span>
           </button>
+          <button id="btn-toggle-pencil" type="button" onclick="togglePencilFilter()" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 text-xs font-semibold transition">
+            <span>✏️</span>
+            <span id="pencil-btn-text">僅看附 Apple Pencil</span>
+            <span id="articles-pencil-count" class="px-1.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 font-mono text-[10px] tabular-nums">0 筆</span>
+          </button>
         </div>
       </div>
 
@@ -618,6 +516,8 @@
             <option value="CHANGED">📉📈 僅看價格異動</option>
             <option value="DROP">📉 僅看降價</option>
             <option value="RISE">📈 僅看漲價</option>
+            <option value="REPOST_CHANGED">🔁 僅看重PO改價</option>
+            <option value="REPOST">🔁 僅看重PO貼文 (含同價)</option>
             <option value="FAV_CHANGED">🔔 蒐藏未讀異動</option>
           </select>
         </div>
@@ -646,16 +546,16 @@
         <table class="w-full text-left text-xs border-collapse">
           <thead>
             <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider bg-slate-900/60 select-none">
-              <th class="py-3 px-3 text-center whitespace-nowrap w-14">蒐藏</th>
-              <th class="py-3 px-4">狀態 / 品質標記</th>
-              <th class="py-3 px-4 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('date')">日期 <span id="articles-sort-date" class="text-sky-400">▼</span></th>
-              <th class="py-3 px-4">地點</th>
-              <th class="py-3 px-4">機型</th>
-              <th class="py-3 px-4">容量</th>
-              <th class="py-3 px-4 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('price')">價格 (NT$) <span id="articles-sort-price" class="text-slate-500">↕</span></th>
-              <th class="py-3 px-4">電池</th>
-              <th class="py-3 px-4">保固</th>
-              <th class="py-3 px-4">PTT 標題 (點擊開原文)</th>
+              <th class="py-3 px-2.5 text-center whitespace-nowrap w-12">蒐藏</th>
+              <th class="py-3 px-3">狀態 / 品質標記</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('date')">日期 <span id="articles-sort-date" class="text-sky-400">▼</span></th>
+              <th class="py-3 px-3">地點</th>
+              <th class="py-3 px-3">機型</th>
+              <th class="py-3 px-3">容量</th>
+              <th class="py-3 px-3 cursor-pointer hover:text-white whitespace-nowrap" onclick="changeSort('price')">價格 (NT$) <span id="articles-sort-price" class="text-slate-500">↕</span></th>
+              <th class="py-3 px-3">電池</th>
+              <th class="py-3 px-3">保固</th>
+              <th class="py-3 px-3">PTT 標題 (點擊開原文)</th>
             </tr>
           </thead>
           <tbody id="articles-tbody" class="divide-y divide-slate-800/60">
@@ -794,7 +694,7 @@
         </div>
 
         <!-- Filter Controls Bar -->
-        <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
+        <div class="id-well grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
           <div>
             <label class="block text-[11px] font-medium text-slate-400 mb-1">連線版本</label>
             <select id="mini-filter-conn" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-amber-500">
@@ -837,7 +737,20 @@
               <option value="CHANGED">📉📈 僅看價格異動</option>
               <option value="DROP">📉 僅看降價</option>
               <option value="RISE">📈 僅看漲價</option>
+              <option value="REPOST_CHANGED">🔁 僅看重PO改價</option>
+              <option value="REPOST">🔁 僅看重PO貼文 (含同價)</option>
               <option value="FAV_CHANGED">🔔 蒐藏未讀異動</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="mini-filter-pencil" class="block text-[11px] font-medium text-slate-400 mb-1">
+              Apple Pencil <span id="mini-pencil-count" class="ml-1 text-[10px] font-mono text-cyan-300 tabular-nums"></span>
+            </label>
+            <select id="mini-filter-pencil" onchange="applyMiniFilters()" class="w-full bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="ALL">全部 (含單機/附筆)</option>
+              <option value="WITH_PENCIL">✏️ 僅看附 Apple Pencil</option>
+              <option value="WITHOUT_PENCIL">僅看單機 (未附筆)</option>
             </select>
           </div>
 
@@ -887,6 +800,160 @@
 
     </div>
     <!-- End iPad mini Generational Comparison View -->
+
+    <!-- Historical Transaction Statistics View -->
+    <div id="history-stats-view" class="hidden space-y-8">
+
+      <!-- Header & Channel Switcher -->
+      <div class="id-panel p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-emerald-950/20 to-slate-900 border border-emerald-500/25 shadow-lg relative overflow-hidden">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2 mb-2.5">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                <i data-lucide="candlestick-chart" class="w-3.5 h-3.5"></i> 歷史成交統計 · MARKET ANALYTICS
+              </span>
+              <span id="history-stats-date-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-slate-300 text-xs font-mono">
+                統計區間載入中...
+              </span>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">歷史成交統計</h2>
+            <p id="history-stats-subtitle" class="text-xs sm:text-sm text-slate-400 mt-1">
+              彙整各機型成交行情 K 線蠟燭圖、月度成交中位數歷史折舊軌跡，以及歷代成交基準與世代價差分析。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-950/70 border border-white/[0.08]" id="history-series-tabs" role="tablist" aria-label="歷史成交統計裝置系列切換">
+              <button type="button" onclick="switchHistoryStatsCategory('iphone')" data-history-cat="iphone" class="history-cat-btn px-3 py-1.5 text-xs rounded-lg font-semibold bg-emerald-500 text-slate-950 transition active:scale-95">iPhone 系列</button>
+              <button type="button" onclick="switchHistoryStatsCategory('ipad_mini')" data-history-cat="ipad_mini" class="history-cat-btn px-3 py-1.5 text-xs rounded-lg font-medium text-slate-300 hover:text-white transition active:scale-95">iPad mini 系列</button>
+              <button type="button" onclick="switchHistoryStatsCategory('ipad_pro')" data-history-cat="ipad_pro" class="history-cat-btn px-3 py-1.5 text-xs rounded-lg font-medium text-slate-300 hover:text-white transition active:scale-95">iPad Pro 系列</button>
+            </div>
+            <button type="button" onclick="goToStandardCategoryFromHistory()" class="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition active:scale-95">
+              <i data-lucide="list" class="w-3.5 h-3.5 mr-1.5 text-sky-400"></i> 前往明細與估價
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Price Range Candlestick Chart (Full Width) -->
+      <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-base font-semibold text-white flex items-center">
+              <i data-lucide="candlestick-chart" class="w-4 h-4 mr-2 text-sky-400"></i>
+              各機型成交行情 K 線蠟燭圖 (Candlestick)
+            </h2>
+            <!-- Custom Visual Candlestick Legend -->
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 mt-1.5">
+              <span class="flex items-center">
+                <span class="w-3 h-3 bg-emerald-500/80 border border-emerald-400 rounded-sm mr-1.5 inline-block"></span>
+                蠟燭實體：25% ~ 75% 集中成交區 (IQR)
+              </span>
+              <span class="flex items-center">
+                <span class="w-3 h-0.5 bg-emerald-400 mr-1.5 inline-block"></span>
+                上下影線：最高價 ～ 最低價
+              </span>
+              <span class="flex items-center">
+                <span class="w-3 h-0.5 bg-white mr-1.5 inline-block"></span>
+                白橫線：成交中位數
+              </span>
+              <span class="flex items-center">
+                <span class="w-2.5 h-2.5 rounded-full bg-sky-400 border border-slate-900 mr-1.5 inline-block"></span>
+                藍圓點：掛售中位數
+              </span>
+              <span class="flex items-center">
+                <span class="w-3 h-3 bg-amber-500/35 border border-dashed border-amber-400 rounded-sm mr-1.5 inline-block"></span>
+                虛線琥珀框：樣本偏少 (&lt;5筆)
+              </span>
+              <span class="text-slate-500 text-[11px]">(點擊蠟燭可前往該機型明細篩選)</span>
+            </div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <select id="chart-series-filter" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500">
+              <option value="ALL">全部系列</option>
+              <option value="iPhone 18">iPhone 18</option>
+              <option value="iPhone 17">iPhone 17</option>
+              <option value="iPhone 16">iPhone 16</option>
+              <option value="iPhone 15">iPhone 15</option>
+              <option value="iPhone 14">iPhone 14</option>
+              <option value="iPhone 13">iPhone 13</option>
+            </select>
+            <select id="chart-size-filter" class="hidden bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500" aria-label="iPad Pro 螢幕尺寸"></select>
+          </div>
+        </div>
+        <div class="relative h-96 w-full">
+          <canvas id="priceRangeChart"></canvas>
+          <div id="price-chart-empty" class="chart-empty-overlay hidden">
+            <span class="text-sm font-medium text-slate-300">所選時間區間內尚無有效成交行情數據</span>
+            <span class="text-xs text-slate-500 mt-1">請嘗試放寬上方時間範圍或切換系列篩選</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2-Column Grid: Trend Chart (Left) & Generation Price Gap Chart (Right) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Left: Monthly Price Trend -->
+        <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 id="trend-chart-title" class="text-base font-semibold text-white flex items-center">
+                  <i data-lucide="trending-up" class="w-4 h-4 mr-2 text-emerald-400"></i>
+                  月度成交中位數走勢 (折舊軌跡)
+                </h2>
+                <p id="trend-chart-sub" class="text-xs text-slate-400 mt-0.5">月度成交價 (NT$) 歷史走勢（游標可檢視單月樣本數）</p>
+              </div>
+              <div class="flex items-center space-x-2">
+                <select id="trend-metric-filter" onchange="onTrendMetricChange()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500">
+                  <option value="median" selected>月度中位數 (抗離群)</option>
+                  <option value="avg">月度平均價</option>
+                </select>
+              </div>
+            </div>
+            <div class="relative h-80 w-full">
+              <canvas id="trendChart"></canvas>
+              <div id="trend-chart-empty" class="chart-empty-overlay hidden">
+                <span class="text-sm font-medium text-slate-300">所選時間區間內尚無足夠的歷史月度成交資料</span>
+                <span class="text-xs text-slate-500 mt-1">可切換為更長的時間範圍檢視折舊軌跡</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Generation Price Gap Comparison Chart -->
+        <div class="id-panel p-6 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 id="gap-chart-title" class="text-base font-semibold text-white flex items-center">
+                  <i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>
+                  歷代成交行情與世代價差比較
+                </h2>
+                <p id="gap-chart-sub" class="text-xs text-slate-400 mt-0.5">比較相鄰世代成交基準與跨代價差</p>
+              </div>
+              <div class="flex items-center space-x-2">
+                <select id="gap-spec-filter" onchange="renderGenerationGapChart()" class="bg-slate-800 text-xs border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-purple-500">
+                  <option value="BASE_128G" selected>標準版 128G (熱門基準)</option>
+                  <option value="OVERALL">全系列成交</option>
+                  <option value="PRO_256G">Pro 256G (旗艦熱門)</option>
+                  <option value="PRO_MAX_256G">Pro Max 256G (頂級旗艦)</option>
+                  <option value="AVG">全系列成交均價</option>
+                </select>
+              </div>
+            </div>
+            <div class="relative h-80 w-full">
+              <canvas id="generationGapChart"></canvas>
+              <div id="gap-chart-empty" class="chart-empty-overlay hidden">
+                <span class="text-sm font-medium text-slate-300">所選規格在當前時間區間內無已成交紀錄</span>
+                <span class="text-xs text-slate-500 mt-1">請切換規格或放寬時間範圍</span>
+              </div>
+            </div>
+            <div id="gap-summary-cards" class="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2 text-xs"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <!-- End Historical Transaction Statistics View -->
 
     <!-- Favorites / My Collection View -->
     <div id="favorites-view" class="hidden space-y-8">
@@ -979,6 +1046,7 @@
             <option value="已售出">🔴 已售出</option>
             <option value="已下架">⚫ 已下架 / 已刪除</option>
             <option value="CHANGED">🔔 僅看有異動</option>
+            <option value="REPOST">🔁 僅看重PO貼文</option>
           </select>
         </div>
 
@@ -1055,6 +1123,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.7"></script>
+  <script src="app.js?v=3.0"></script>
 </body>
 </html>

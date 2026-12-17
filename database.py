@@ -65,10 +65,12 @@ def init_db():
             price_changed_at INTEGER,
             inline_prev_price INTEGER,
             inline_initial_price INTEGER,
+            has_apple_pencil INTEGER DEFAULT 0,
+            apple_pencil TEXT,
             FOREIGN KEY(article_id) REFERENCES raw_articles(article_id)
         )
     """)
-    # Migration: check if device_type, warranty, quality, and price-history columns exist
+    # Migration: check if device_type, warranty, quality, price-history, and apple_pencil columns exist
     cursor.execute("PRAGMA table_info(parsed_items)")
     cols = [row[1] for row in cursor.fetchall()]
     if "device_type" not in cols:
@@ -91,6 +93,10 @@ def init_db():
         cursor.execute("ALTER TABLE parsed_items ADD COLUMN inline_prev_price INTEGER")
     if "inline_initial_price" not in cols:
         cursor.execute("ALTER TABLE parsed_items ADD COLUMN inline_initial_price INTEGER")
+    if "has_apple_pencil" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN has_apple_pencil INTEGER DEFAULT 0")
+    if "apple_pencil" not in cols:
+        cursor.execute("ALTER TABLE parsed_items ADD COLUMN apple_pencil TEXT")
 
     # Migration: check if is_parsed column exists in raw_articles
     cursor.execute("PRAGMA table_info(raw_articles)")
@@ -331,6 +337,8 @@ def save_parsed_items(items, record_price_changes=True):
                         "price_changed_at": price_changed_at,
                         "inline_prev_price": new_it.get("inline_prev_price"),
                         "inline_initial_price": new_it.get("inline_initial_price"),
+                        "has_apple_pencil": 1 if new_it.get("has_apple_pencil") else 0,
+                        "apple_pencil": new_it.get("apple_pencil"),
                     }
                     enriched_items.append(row_dict)
 
@@ -341,12 +349,12 @@ def save_parsed_items(items, record_price_changes=True):
                 (article_id, device_type, series, model, capacity, price, status, sold_in_title, sold_in_body, 
                  location, battery, warranty, date_str, timestamp, url, title, raw_price_str,
                  quality_score, quality_flags, item_index, initial_price, prev_price, price_changed_at,
-                 inline_prev_price, inline_initial_price)
+                 inline_prev_price, inline_initial_price, has_apple_pencil, apple_pencil)
                 VALUES 
                 (:article_id, :device_type, :series, :model, :capacity, :price, :status, :sold_in_title, :sold_in_body,
                  :location, :battery, :warranty, :date_str, :timestamp, :url, :title, :raw_price_str,
                  :quality_score, :quality_flags, :item_index, :initial_price, :prev_price, :price_changed_at,
-                 :inline_prev_price, :inline_initial_price)
+                 :inline_prev_price, :inline_initial_price, :has_apple_pencil, :apple_pencil)
             """, enriched_items)
             conn.commit()
         finally:
@@ -355,7 +363,12 @@ def save_parsed_items(items, record_price_changes=True):
 def get_all_parsed_items():
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM parsed_items ORDER BY timestamp DESC, COALESCE(item_index, 0) ASC, id ASC")
+    cursor.execute("""
+        SELECT p.*, r.author
+        FROM parsed_items p
+        LEFT JOIN raw_articles r ON p.article_id = r.article_id
+        ORDER BY p.timestamp DESC, COALESCE(p.item_index, 0) ASC, p.id ASC
+    """)
     rows = cursor.fetchall()
     conn.close()
     return rows

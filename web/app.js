@@ -1,5 +1,5 @@
 // ==========================================
-// PTT MacShop Dashboard Application (v2.7)
+// PTT MacShop Dashboard Application (v2.8)
 // ==========================================
 
 const SPARSE_SAMPLE_THRESHOLD = 5;
@@ -13,7 +13,14 @@ const UNAVAILABLE_STATUSES = new Set(['已下架', '已刪除', '已刪文']);
 // Global state
 let rawData = null;
 let _priceSnapshotState = { generated_at: '', prices: {}, changes: {} };
-let activeCategory = 'iphone'; // 'iphone' | 'ipad_mini' | 'ipad_pro' | 'mini_compare' | 'favorites'
+let activeCategory = 'iphone'; // 'iphone' | 'ipad_mini' | 'ipad_pro' | 'mini_compare' | 'history_stats' | 'favorites'
+let historyStatsCategory = 'iphone'; // 'iphone' | 'ipad_mini' | 'ipad_pro'
+let _renderedHistoryControlsCategory = null;
+const historyStatsFilterState = {
+  iphone: { chartSeries: 'ALL', chartSize: 'ALL', gapSpec: 'BASE_128G' },
+  ipad_mini: { chartSeries: 'ALL', chartSize: 'ALL', gapSpec: 'WIFI_BASE' },
+  ipad_pro: { chartSeries: null, chartSize: 'ALL', gapSpec: 'OVERALL' }
+};
 let filteredItems = [];
 let currentPage = 1;
 let currentSort = { field: 'date', order: 'desc' };
@@ -26,6 +33,7 @@ let currentFilters = {
   keyword: ''
 };
 let onlyBargain = false;
+let onlyPencil = false;
 
 // Date Range Filter State
 let globalMinDate = '2024-09-20';
@@ -60,6 +68,7 @@ let miniCurrentFilters = {
   conn: 'ALL',
   capacity: 'ALL',
   priceChange: 'ALL',
+  pencil: 'ALL',
   sort: 'date_desc',
   keyword: ''
 };
@@ -158,6 +167,159 @@ function getSeriesBadgeClass(series) {
   if (series === 'iPad mini 5') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
   if (series === 'iPad mini 4') return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
   return 'bg-slate-800 text-slate-300 border-slate-700';
+}
+
+function hasApplePencil(item) {
+  return Boolean(item && item.device_type === 'ipad_mini' && (item.has_apple_pencil === true || Boolean(item.apple_pencil)));
+}
+
+function getApplePencilBadgeLabel(item) {
+  if (!hasApplePencil(item)) return '';
+  const raw = typeof item.apple_pencil === 'string' ? item.apple_pencil.trim() : '';
+  if (!raw) return '附 Apple Pencil';
+  const shortVariant = raw.replace(/^Apple\s+/i, '');
+  return `附 ${shortVariant}`;
+}
+
+function buildApplePencilBadgeHtml(item, options = {}) {
+  if (!hasApplePencil(item)) return '';
+  const { compact = false } = options;
+  const label = getApplePencilBadgeLabel(item);
+  const rawVariant = (typeof item.apple_pencil === 'string' && item.apple_pencil.trim())
+    ? item.apple_pencil.trim()
+    : 'Apple Pencil';
+  const tip = `此 iPad mini 貼文附帶 ${rawVariant}（價格可能含筆）`;
+  const cls = compact ? 'pencil-badge pencil-badge--compact' : 'pencil-badge';
+  return `<span class="${cls}" title="${escapeHtml(tip)}">✏️ ${escapeHtml(label)}</span>`;
+}
+
+function getItemRepostInfo(item) {
+  const empty = {
+    isRepostChain: false,
+    isRepost: false,
+    repostCount: null,
+    repostTotal: null,
+    repostPrevId: null,
+    repostPrevDate: null,
+    repostPrevPrice: null,
+    repostInitialPrice: null,
+    repostPriceChange: null,
+    hasRepostPriceChange: false,
+    repostDirection: null
+  };
+  if (!item) return empty;
+  const repostCount = getValidNumber(item.repost_count);
+  const repostTotal = getValidNumber(item.repost_total);
+  const isRepostChain = Boolean(repostCount !== null && repostTotal !== null && repostTotal >= 2);
+  if (!isRepostChain) return empty;
+
+  const isRepost = repostCount >= 2;
+  const repostPrevId = typeof item.repost_prev_id === 'string' && item.repost_prev_id ? item.repost_prev_id : null;
+  const repostPrevDate = typeof item.repost_prev_date === 'string' && item.repost_prev_date ? item.repost_prev_date : null;
+  const repostPrevPrice = isRepost ? getValidNumber(item.repost_prev_price) : null;
+  const repostInitialPrice = getValidNumber(item.repost_initial_price);
+  const rawRepostChange = isRepost ? getValidNumber(item.repost_price_change) : null;
+  const currentPrice = getValidNumber(item.price !== undefined ? item.price : item.currentPrice);
+  const repostPriceChange = rawRepostChange !== null
+    ? rawRepostChange
+    : ((isRepost && currentPrice !== null && repostPrevPrice !== null) ? (currentPrice - repostPrevPrice) : null);
+  const hasRepostPriceChange = Boolean(isRepost && repostPriceChange !== null && repostPriceChange !== 0);
+  const repostDirection = hasRepostPriceChange ? (repostPriceChange < 0 ? 'drop' : 'rise') : null;
+
+  return {
+    isRepostChain,
+    isRepost,
+    repostCount,
+    repostTotal,
+    repostPrevId,
+    repostPrevDate,
+    repostPrevPrice,
+    repostInitialPrice,
+    repostPriceChange,
+    hasRepostPriceChange,
+    repostDirection
+  };
+}
+
+function buildRepostCountBadgeHtml(item, options = {}) {
+  const info = getItemRepostInfo(item);
+  if (!info.isRepostChain) return '';
+  const { compact = false, linkPrev = true } = options;
+
+  if (!info.isRepost) {
+    const label = compact ? `🔁 1/${info.repostTotal}` : `🔁 首PO 1/${info.repostTotal}`;
+    const tip = `同作者同規格共有 ${info.repostTotal} 篇連續貼文（此為第 1 篇）`;
+    const cls = `repost-badge repost-badge--origin${compact ? ' repost-badge--compact' : ''}`;
+    return `<span class="${cls}" title="${escapeHtml(tip)}">${escapeHtml(label)}</span>`;
+  }
+
+  const label = compact
+    ? `🔁 #${info.repostCount}/${info.repostTotal}`
+    : `🔁 重PO #${info.repostCount}/${info.repostTotal}`;
+  const tipParts = [`同一作者第 ${info.repostCount} 次 PO（此串共 ${info.repostTotal} 篇）`];
+  if (info.repostPrevDate) {
+    tipParts.push(`前篇 ${info.repostPrevDate}`);
+  }
+  if (info.repostPrevPrice !== null) {
+    if (info.repostPriceChange === 0) {
+      tipParts.push(`同價 $${info.repostPrevPrice.toLocaleString()}`);
+    } else {
+      tipParts.push(`前價 $${info.repostPrevPrice.toLocaleString()}`);
+    }
+  }
+  if (info.repostInitialPrice !== null && info.repostInitialPrice !== info.repostPrevPrice) {
+    tipParts.push(`最初開價 $${info.repostInitialPrice.toLocaleString()}`);
+  }
+  if (linkPrev && info.repostPrevId) {
+    tipParts.push('點擊開啟前一篇 PTT 原文');
+  }
+  const tip = tipParts.join('｜');
+  const cls = `repost-badge${compact ? ' repost-badge--compact' : ''}`;
+
+  if (linkPrev && info.repostPrevId) {
+    const prevUrl = getItemUrl({ id: info.repostPrevId });
+    return `<a href="${escapeHtml(prevUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="${cls}" title="${escapeHtml(tip)}">${escapeHtml(label)} ↗</a>`;
+  }
+  return `<span class="${cls}" title="${escapeHtml(tip)}">${escapeHtml(label)}</span>`;
+}
+
+function buildRepostPriceChangeBadgeHtml(repostInfo, options = {}) {
+  if (!repostInfo || !repostInfo.hasRepostPriceChange || repostInfo.repostPriceChange === null) return '';
+  const { compact = false } = options;
+  const isDrop = repostInfo.repostPriceChange < 0;
+  const badgeMod = isDrop ? 'fav-change-badge--drop' : 'fav-change-badge--rise';
+  const sign = isDrop ? '-' : '+';
+  const absDiff = Math.abs(repostInfo.repostPriceChange).toLocaleString();
+  const prevStr = repostInfo.repostPrevPrice !== null ? Number(repostInfo.repostPrevPrice).toLocaleString() : '';
+
+  const tipParts = [`同作者重PO${isDrop ? '降價' : '調漲'} ${sign}$${absDiff}`];
+  if (repostInfo.repostPrevDate || prevStr) {
+    tipParts.push(`前篇${repostInfo.repostPrevDate ? ` ${repostInfo.repostPrevDate}` : ''}${prevStr ? ` $${prevStr}` : ''}`);
+  }
+  if (repostInfo.repostInitialPrice !== null && repostInfo.repostInitialPrice !== repostInfo.repostPrevPrice) {
+    tipParts.push(`最初開價 $${Number(repostInfo.repostInitialPrice).toLocaleString()}`);
+  }
+  const title = tipParts.join('｜');
+  const text = compact
+    ? `🔁 ${sign}$${absDiff}`
+    : `🔁 重PO${isDrop ? '降' : '漲'} ${sign}$${absDiff}`;
+  const compactCls = compact ? ' pencil-badge--compact' : '';
+  const badgeHtml = `<span class="fav-change-badge ${badgeMod}${compactCls}" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
+  if (compact || !prevStr) return badgeHtml;
+  const dateSuffix = repostInfo.repostPrevDate ? ` (${repostInfo.repostPrevDate.slice(5)})` : '';
+  return `<div class="flex flex-col items-start gap-0.5">${badgeHtml}<span class="text-[10px] font-mono text-slate-400">前篇 $${escapeHtml(prevStr)}${escapeHtml(dateSuffix)}</span></div>`;
+}
+
+function matchesPriceChangeFilter(info, filterVal) {
+  if (!filterVal || filterVal === 'ALL') return true;
+  if (!info) return false;
+  if (filterVal === 'CHANGED') return info.hasAnyPriceChange;
+  if (filterVal === 'DROP') return info.isPriceDrop;
+  if (filterVal === 'RISE') return info.isPriceRise;
+  if (filterVal === 'REPOST_CHANGED') return info.hasRepostPriceChange;
+  if (filterVal === 'REPOST') return info.isRepost;
+  if (filterVal === 'FAV_CHANGED') return info.hasUnreadFavChange;
+  return true;
 }
 
 function extractSubmodelForFilter(model, category = activeCategory) {
@@ -738,6 +900,11 @@ function setupDashboard() {
     initIcons();
     return;
   }
+  if (activeCategory === 'history_stats') {
+    renderHistoryStatsView();
+    initIcons(document.getElementById('history-stats-view'));
+    return;
+  }
   renderCategoryControls();
   updateCategoryView();
 }
@@ -750,6 +917,9 @@ function refreshActiveView() {
   } else if (activeCategory === 'mini_compare') {
     renderMiniCompareView();
     initIcons();
+  } else if (activeCategory === 'history_stats') {
+    renderHistoryStatsView();
+    initIcons(document.getElementById('history-stats-view'));
   } else {
     updateCategoryView();
   }
@@ -879,23 +1049,43 @@ function initSidebarNavigation() {
   }
 }
 
+function getChartsCategory() {
+  return activeCategory === 'history_stats' ? historyStatsCategory : activeCategory;
+}
+
+function getHistoryCategoryDisplayName(cat) {
+  if (cat === 'iphone') return 'iPhone 系列 (13 ~ 18)';
+  if (cat === 'ipad_mini') return 'iPad mini 系列 (mini 4 ~ 8)';
+  if (cat === 'ipad_pro') return 'iPad Pro 系列';
+  return 'iPhone 系列';
+}
+
 function switchCategory(cat) {
   closeMobileSidebar();
   if (activeCategory === cat) return;
   activeCategory = cat;
 
+  if (cat === 'iphone' || cat === 'ipad_mini' || cat === 'ipad_pro') {
+    historyStatsCategory = cat;
+  } else if (cat === 'mini_compare') {
+    historyStatsCategory = 'ipad_mini';
+  }
+
   const tabMiniCompare = document.getElementById('tab-mini-compare');
+  const tabHistoryStats = document.getElementById('tab-history-stats');
   const tabFavorites = document.getElementById('tab-favorites');
   const tabIphone = document.getElementById('tab-iphone');
   const tabIpad = document.getElementById('tab-ipad');
   const tabIpadPro = document.getElementById('tab-ipad-pro');
   const stdView = document.getElementById('standard-category-view');
   const miniView = document.getElementById('mini-compare-view');
+  const historyView = document.getElementById('history-stats-view');
   const favView = document.getElementById('favorites-view');
   const activeViewLabel = document.getElementById('active-view-label');
 
   const navMap = {
     mini_compare: { el: tabMiniCompare, label: '特設比價 · iPad mini 歷代成交與價差比較' },
+    history_stats: { el: tabHistoryStats, label: `歷史成交統計 · ${getHistoryCategoryDisplayName(historyStatsCategory)}` },
     iphone: { el: tabIphone, label: 'iPhone 系列 (13 ~ 18)' },
     ipad_mini: { el: tabIpad, label: 'iPad mini 系列 (mini 4 ~ 8)' },
     ipad_pro: { el: tabIpadPro, label: 'iPad Pro 系列' },
@@ -917,34 +1107,30 @@ function switchCategory(cat) {
     activeViewLabel.textContent = navMap[cat].label;
   }
 
-  if (cat === 'favorites') {
-    if (stdView) stdView.classList.add('hidden');
-    if (miniView) miniView.classList.add('hidden');
-    if (favView) favView.classList.remove('hidden');
+  if (stdView) stdView.classList.toggle('hidden', !['iphone', 'ipad_mini', 'ipad_pro'].includes(cat));
+  if (miniView) miniView.classList.toggle('hidden', cat !== 'mini_compare');
+  if (historyView) historyView.classList.toggle('hidden', cat !== 'history_stats');
+  if (favView) favView.classList.toggle('hidden', cat !== 'favorites');
 
+  if (cat === 'favorites') {
     renderFavoritesView();
     initIcons(favView);
     return;
   }
 
-  if (favView) favView.classList.add('hidden');
-
   if (cat === 'mini_compare') {
-    if (stdView) stdView.classList.add('hidden');
-    if (miniView) miniView.classList.remove('hidden');
-
     renderMiniCompareView();
     initIcons(miniView);
     requestAnimationFrame(resizeCharts);
     return;
   }
 
-  if (stdView) stdView.classList.remove('hidden');
-  if (miniView) miniView.classList.add('hidden');
-
-  const ipadProChips = getIpadProChipGenerations();
-  currentChartSeries = cat === 'ipad_pro' ? (ipadProChips[0] || 'ALL') : 'ALL';
-  currentChartSize = 'ALL';
+  if (cat === 'history_stats') {
+    renderHistoryStatsView();
+    initIcons(historyView);
+    requestAnimationFrame(resizeCharts);
+    return;
+  }
 
   resetStandardFilterControls();
   selectedSummaryRowKey = null;
@@ -955,7 +1141,6 @@ function switchCategory(cat) {
 
   renderCategoryControls();
   updateCategoryView();
-  requestAnimationFrame(resizeCharts);
 }
 
 function updateCategoryView() {
@@ -966,23 +1151,73 @@ function updateCategoryView() {
   updateKPIs(catData.summary);
   renderSummaryTable(catData.grouped_stats);
   initValuationCalculator();
-  initCharts(catData);
   applyFilters();
   initIcons();
+}
+
+function switchHistoryStatsCategory(cat) {
+  if (!['iphone', 'ipad_mini', 'ipad_pro'].includes(cat)) return;
+  if (historyStatsCategory === cat && _renderedHistoryControlsCategory === cat) return;
+  historyStatsCategory = cat;
+  renderHistoryStatsView();
+  const historyView = document.getElementById('history-stats-view');
+  if (historyView) initIcons(historyView);
+  requestAnimationFrame(resizeCharts);
+}
+
+function goToStandardCategoryFromHistory() {
+  const target = ['iphone', 'ipad_mini', 'ipad_pro'].includes(historyStatsCategory)
+    ? historyStatsCategory
+    : 'iphone';
+  switchCategory(target);
+}
+
+function renderHistoryStatsView() {
+  if (!rawData || !rawData.items) return;
+  const cat = ['iphone', 'ipad_mini', 'ipad_pro'].includes(historyStatsCategory)
+    ? historyStatsCategory
+    : 'iphone';
+  historyStatsCategory = cat;
+
+  document.querySelectorAll('#history-series-tabs .history-cat-btn').forEach(btn => {
+    const isSel = btn.getAttribute('data-history-cat') === cat;
+    btn.className = isSel
+      ? 'history-cat-btn px-3 py-1.5 text-xs rounded-lg font-semibold bg-emerald-500 text-slate-950 transition active:scale-95'
+      : 'history-cat-btn px-3 py-1.5 text-xs rounded-lg font-medium text-slate-300 hover:text-white transition active:scale-95';
+    btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+  });
+
+  if (activeCategory === 'history_stats') {
+    const activeViewLabel = document.getElementById('active-view-label');
+    if (activeViewLabel) {
+      activeViewLabel.textContent = `歷史成交統計 · ${getHistoryCategoryDisplayName(cat)}`;
+    }
+  }
+
+  const catData = computeDynamicCategoryData(cat, currentDateRange.startDate, currentDateRange.endDate);
+  if (!catData) return;
+
+  const dateBadge = document.getElementById('history-stats-date-badge');
+  if (dateBadge) {
+    dateBadge.textContent = `區間 ${currentDateRange.startDate} ~ ${currentDateRange.endDate} · 有效成交 ${catData.summary.sold_count.toLocaleString()} 筆 · 掛售中 ${catData.summary.active_count.toLocaleString()} 筆`;
+  }
+
+  const subEl = document.getElementById('history-stats-subtitle');
+  if (subEl) {
+    subEl.textContent = `目前檢視「${getHistoryCategoryDisplayName(cat)}」— 各機型成交行情 K 線蠟燭圖、月度成交中位數歷史折舊軌跡，以及歷代成交基準與世代價差分析。`;
+  }
+
+  renderHistoryStatsControls(cat);
+  initCharts(catData, cat);
 }
 
 function renderCategoryControls() {
   const badgesContainer = document.getElementById('series-badges');
   const modelSelect = document.getElementById('filter-model');
   const capSelect = document.getElementById('filter-capacity');
-  const chartFilter = document.getElementById('chart-series-filter');
-  const chartSizeFilter = document.getElementById('chart-size-filter');
-  const gapFilter = document.getElementById('gap-spec-filter');
-  const gapTitle = document.getElementById('gap-chart-title');
-  const gapSub = document.getElementById('gap-chart-sub');
+  if (!badgesContainer || !modelSelect || !capSelect) return;
 
   if (activeCategory === 'iphone') {
-    if (chartSizeFilter) chartSizeFilter.classList.add('hidden');
     badgesContainer.innerHTML = `
       <button onclick="setSeriesFilter('ALL')" class="badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-sky-600 text-white transition" data-val="ALL">全部</button>
       <button onclick="setSeriesFilter('iPhone 18')" class="badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition" data-val="iPhone 18">i18</button>
@@ -1003,32 +1238,7 @@ function renderCategoryControls() {
     `;
 
     capSelect.innerHTML = `<option value="ALL">全部容量</option>${CAPACITY_ORDER_CONFIG.iphone.map(c => `<option value="${c}">${c}</option>`).join('')}`;
-
-    chartFilter.innerHTML = `
-      <option value="ALL">全部系列</option>
-      <option value="iPhone 18">iPhone 18</option>
-      <option value="iPhone 17">iPhone 17</option>
-      <option value="iPhone 16">iPhone 16</option>
-      <option value="iPhone 15">iPhone 15</option>
-      <option value="iPhone 14">iPhone 14</option>
-      <option value="iPhone 13">iPhone 13</option>
-    `;
-
-    if (gapFilter) {
-      gapFilter.innerHTML = `
-        <option value="BASE_128G" selected>標準版 128G (中位數基準)</option>
-        <option value="PRO_256G">Pro 256G (中位數基準)</option>
-        <option value="PRO_MAX_256G">Pro Max 256G (中位數基準)</option>
-        <option value="BASE_256G">標準版 256G (中位數基準)</option>
-        <option value="OVERALL">全系列成交中位數</option>
-        <option value="AVG">全系列成交均價</option>
-        <option value="LATEST">全系列最新單筆成交</option>
-      `;
-    }
-    if (gapTitle) gapTitle.innerHTML = `<i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>iPhone 歷代成交基準與世代價差`;
-    if (gapSub) gapSub.textContent = `比較 i13 ~ i18 各代成交中位數 / 均價與跨代價差`;
   } else if (activeCategory === 'ipad_mini') {
-    if (chartSizeFilter) chartSizeFilter.classList.add('hidden');
     badgesContainer.innerHTML = `
       <button onclick="setSeriesFilter('ALL')" class="badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-sky-600 text-white transition" data-val="ALL">全部</button>
       <button onclick="setSeriesFilter('iPad mini 8')" class="badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 transition" data-val="iPad mini 8">mini 8</button>
@@ -1045,28 +1255,6 @@ function renderCategoryControls() {
     `;
 
     capSelect.innerHTML = `<option value="ALL">全部容量</option>${CAPACITY_ORDER_CONFIG.ipad_mini.map(c => `<option value="${c}">${c}</option>`).join('')}`;
-
-    chartFilter.innerHTML = `
-      <option value="ALL">全部世代</option>
-      <option value="iPad mini 8">iPad mini 8</option>
-      <option value="iPad mini 7">iPad mini 7</option>
-      <option value="iPad mini 6">iPad mini 6</option>
-      <option value="iPad mini 5">iPad mini 5</option>
-      <option value="iPad mini 4">iPad mini 4</option>
-    `;
-
-    if (gapFilter) {
-      gapFilter.innerHTML = `
-        <option value="WIFI_BASE" selected>WiFi 入門款 (64G/128G 中位數)</option>
-        <option value="WIFI_256G">WiFi 256G (中位數)</option>
-        <option value="CELLULAR">Cellular 版 (中位數)</option>
-        <option value="OVERALL">全版本成交中位數</option>
-        <option value="AVG">全版本成交均價</option>
-        <option value="LATEST">最新單筆成交</option>
-      `;
-    }
-    if (gapTitle) gapTitle.innerHTML = `<i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>iPad mini 歷代成交基準與世代價差`;
-    if (gapSub) gapSub.textContent = `比較 mini 4 ~ mini 8 各代成交中位數與升級價差`;
   } else {
     badgesContainer.innerHTML = `
       <button onclick="setSeriesFilter('ALL')" class="badge-btn px-3 py-1 text-xs rounded-lg font-medium bg-sky-600 text-white transition" data-val="ALL">全部</button>
@@ -1076,29 +1264,109 @@ function renderCategoryControls() {
     const chipsAsc = getIpadProChipGenerations().slice().reverse();
     modelSelect.innerHTML = `<option value="ALL">全部世代 / 版本</option>${chipsAsc.map(chip => `<option value="${chip}">${chip} 世代</option>`).join('')}<option value="WiFi">WiFi 版</option><option value="Cellular">Cellular 行動網路版</option>`;
     capSelect.innerHTML = `<option value="ALL">全部容量</option>${CAPACITY_ORDER_CONFIG.ipad_pro.map(c => `<option value="${c}">${c}</option>`).join('')}`;
+  }
+  syncPencilToggleUI();
+}
 
+function renderHistoryStatsControls(category = getChartsCategory()) {
+  const chartFilter = document.getElementById('chart-series-filter');
+  const chartSizeFilter = document.getElementById('chart-size-filter');
+  const gapFilter = document.getElementById('gap-spec-filter');
+  const gapTitle = document.getElementById('gap-chart-title');
+  const gapSub = document.getElementById('gap-chart-sub');
+
+  const saved = historyStatsFilterState[category] || { chartSeries: 'ALL', chartSize: 'ALL', gapSpec: 'OVERALL' };
+  if (category === 'ipad_pro' && saved.chartSeries === null) {
+    const chips = getIpadProChipGenerations();
+    saved.chartSeries = chips[0] || 'ALL';
+  }
+  currentChartSeries = saved.chartSeries || 'ALL';
+  currentChartSize = saved.chartSize || 'ALL';
+
+  if (_renderedHistoryControlsCategory === category) {
+    return;
+  }
+
+  if (category === 'iphone') {
+    if (chartSizeFilter) chartSizeFilter.classList.add('hidden');
+    if (chartFilter) {
+      chartFilter.innerHTML = `
+        <option value="ALL">全部系列</option>
+        <option value="iPhone 18">iPhone 18</option>
+        <option value="iPhone 17">iPhone 17</option>
+        <option value="iPhone 16">iPhone 16</option>
+        <option value="iPhone 15">iPhone 15</option>
+        <option value="iPhone 14">iPhone 14</option>
+        <option value="iPhone 13">iPhone 13</option>
+      `;
+    }
+    if (gapFilter) {
+      gapFilter.innerHTML = `
+        <option value="BASE_128G">標準版 128G (中位數基準)</option>
+        <option value="PRO_256G">Pro 256G (中位數基準)</option>
+        <option value="PRO_MAX_256G">Pro Max 256G (中位數基準)</option>
+        <option value="BASE_256G">標準版 256G (中位數基準)</option>
+        <option value="OVERALL">全系列成交中位數</option>
+        <option value="AVG">全系列成交均價</option>
+        <option value="LATEST">全系列最新單筆成交</option>
+      `;
+      gapFilter.value = [...gapFilter.options].some(o => o.value === saved.gapSpec) ? saved.gapSpec : 'BASE_128G';
+    }
+    if (gapTitle) gapTitle.innerHTML = `<i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>iPhone 歷代成交基準與世代價差`;
+    if (gapSub) gapSub.textContent = `比較 i13 ~ i18 各代成交中位數 / 均價與跨代價差`;
+  } else if (category === 'ipad_mini') {
+    if (chartSizeFilter) chartSizeFilter.classList.add('hidden');
+    if (chartFilter) {
+      chartFilter.innerHTML = `
+        <option value="ALL">全部世代</option>
+        <option value="iPad mini 8">iPad mini 8</option>
+        <option value="iPad mini 7">iPad mini 7</option>
+        <option value="iPad mini 6">iPad mini 6</option>
+        <option value="iPad mini 5">iPad mini 5</option>
+        <option value="iPad mini 4">iPad mini 4</option>
+      `;
+    }
+    if (gapFilter) {
+      gapFilter.innerHTML = `
+        <option value="WIFI_BASE">WiFi 入門款 (64G/128G 中位數)</option>
+        <option value="WIFI_256G">WiFi 256G (中位數)</option>
+        <option value="CELLULAR">Cellular 版 (中位數)</option>
+        <option value="OVERALL">全版本成交中位數</option>
+        <option value="AVG">全版本成交均價</option>
+        <option value="LATEST">最新單筆成交</option>
+      `;
+      gapFilter.value = [...gapFilter.options].some(o => o.value === saved.gapSpec) ? saved.gapSpec : 'WIFI_BASE';
+    }
+    if (gapTitle) gapTitle.innerHTML = `<i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>iPad mini 歷代成交基準與世代價差`;
+    if (gapSub) gapSub.textContent = `比較 mini 4 ~ mini 8 各代成交中位數與升級價差`;
+  } else {
     const chipsDesc = getIpadProChipGenerations();
-    chartFilter.innerHTML = `<option value="ALL">全部世代</option>${chipsDesc.map(chip => `<option value="${chip}">${chip} 世代</option>`).join('')}<option value="UNKNOWN">世代未辨識</option>`;
+    if (chartFilter) {
+      chartFilter.innerHTML = `<option value="ALL">全部世代</option>${chipsDesc.map(chip => `<option value="${chip}">${chip} 世代</option>`).join('')}<option value="UNKNOWN">世代未辨識</option>`;
+    }
 
     const sizes = getIpadProSizes();
     if (chartSizeFilter) {
       chartSizeFilter.innerHTML = `<option value="ALL">全部尺寸</option>${sizes.map(size => `<option value="${size}">${size === '12.9' ? '12 吋級（12.9 吋）' : `${size} 吋`}</option>`).join('')}<option value="UNKNOWN">尺寸未辨識</option>`;
-      chartSizeFilter.value = currentChartSize;
+      chartSizeFilter.value = [...chartSizeFilter.options].some(o => o.value === currentChartSize) ? currentChartSize : 'ALL';
       chartSizeFilter.classList.remove('hidden');
     }
 
     if (gapFilter) {
       gapFilter.innerHTML = `
-        <option value="OVERALL" selected>各晶片世代成交中位數</option>
+        <option value="OVERALL">各晶片世代成交中位數</option>
         <option value="PRO_11_WIFI">11 吋 WiFi (中位數)</option>
         <option value="PRO_13_WIFI">12.9 / 13 吋 WiFi (中位數)</option>
         <option value="AVG">各世代成交均價</option>
         <option value="LATEST">各世代最新單筆成交</option>
       `;
+      gapFilter.value = [...gapFilter.options].some(o => o.value === saved.gapSpec) ? saved.gapSpec : 'OVERALL';
     }
     if (gapTitle) gapTitle.innerHTML = `<i data-lucide="arrow-up-right" class="w-4 h-4 mr-2 text-purple-400"></i>iPad Pro 各晶片世代行情比較`;
     if (gapSub) gapSub.textContent = `對比 M1 ~ M5 世代成交中位數與跨代升級價差`;
   }
+
+  _renderedHistoryControlsCategory = category;
 }
 
 function getIpadProChipGenerations() {
@@ -1117,9 +1385,9 @@ function getIpadProSizes() {
   return sizes.sort((a, b) => Number(a) - Number(b));
 }
 
-function filterChartStats(stats, selection, sizeSelection = 'ALL') {
+function filterChartStats(stats, selection, sizeSelection = 'ALL', category = getChartsCategory()) {
   let filtered = stats;
-  if (activeCategory === 'ipad_pro') {
+  if (category === 'ipad_pro') {
     if (selection !== 'ALL') {
       filtered = filtered.filter(s => (selection === 'UNKNOWN'
         ? s.model.includes('世代未明')
@@ -1632,9 +1900,15 @@ function calculateValuation() {
       recentSold.forEach(sItem => {
         const battTag = sItem.battery ? ` · ${sItem.battery}%` : '';
         const shortTitle = (sItem.title || '').replace(/^\[.*?\]\s*/, '').slice(0, 18);
+        const pencilChip = buildApplePencilBadgeHtml(sItem, { compact: true });
+        const repostChip = buildRepostCountBadgeHtml(sItem, { compact: true, linkPrev: false });
+        const repostDeltaChip = buildRepostPriceChangeBadgeHtml(getItemRepostInfo(sItem), { compact: true });
         samplesHtml += `
           <a href="${escapeHtml(getItemUrl(sItem))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(sItem.title || '')} (原文價格: ${escapeHtml(sItem.raw_price || '')})" class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition flex items-center gap-1.5">
             <span class="text-emerald-400 font-mono font-bold">NT$ ${sItem.price.toLocaleString()}</span>
+            ${repostDeltaChip}
+            ${repostChip}
+            ${pencilChip}
             <span class="text-slate-400 text-[10px]">${escapeHtml(sItem.date)}${escapeHtml(battTag)}</span>
             <span class="text-slate-500 text-[10px] hidden sm:inline">· ${escapeHtml(shortTitle)} ↗</span>
           </a>
@@ -1678,31 +1952,60 @@ function applyCalculatorToFilters() {
 // Charts (Candlestick, Monthly Trend, Generation Gap)
 // ==========================================
 
-function initCharts(catData) {
+function initCharts(catData, category = getChartsCategory()) {
   const filterEl = document.getElementById('chart-series-filter');
   const sizeFilterEl = document.getElementById('chart-size-filter');
   if (filterEl) {
     if (![...filterEl.options].some(option => option.value === currentChartSeries)) {
       currentChartSeries = 'ALL';
+      if (historyStatsFilterState[category]) {
+        historyStatsFilterState[category].chartSeries = 'ALL';
+      }
     }
     filterEl.value = currentChartSeries;
   }
+  if (sizeFilterEl && category === 'ipad_pro') {
+    if (![...sizeFilterEl.options].some(option => option.value === currentChartSize)) {
+      currentChartSize = 'ALL';
+      if (historyStatsFilterState[category]) {
+        historyStatsFilterState[category].chartSize = 'ALL';
+      }
+    }
+    sizeFilterEl.value = currentChartSize;
+  }
 
-  const filtered = filterChartStats(catData.grouped_stats, filterEl ? currentChartSeries : 'ALL', sizeFilterEl ? currentChartSize : 'ALL');
-  renderPriceRangeChart(filtered);
+  const filtered = filterChartStats(
+    catData.grouped_stats,
+    filterEl ? currentChartSeries : 'ALL',
+    sizeFilterEl && category === 'ipad_pro' ? currentChartSize : 'ALL',
+    category
+  );
+  renderPriceRangeChart(filtered, category);
   renderTrendChart(catData.monthly_trends);
-  renderGenerationGapChart();
+  renderGenerationGapChart(category);
 
   if (filterEl) {
     filterEl.onchange = e => {
       currentChartSeries = e.target.value;
-      renderPriceRangeChart(filterChartStats(catData.grouped_stats, currentChartSeries, currentChartSize));
+      if (historyStatsFilterState[category]) {
+        historyStatsFilterState[category].chartSeries = currentChartSeries;
+      }
+      renderPriceRangeChart(
+        filterChartStats(catData.grouped_stats, currentChartSeries, currentChartSize, category),
+        category
+      );
     };
   }
   if (sizeFilterEl) {
     sizeFilterEl.onchange = e => {
       currentChartSize = e.target.value;
-      renderPriceRangeChart(filterChartStats(catData.grouped_stats, currentChartSeries, currentChartSize));
+      if (historyStatsFilterState[category]) {
+        historyStatsFilterState[category].chartSize = currentChartSize;
+      }
+      renderPriceRangeChart(
+        filterChartStats(catData.grouped_stats, currentChartSeries, currentChartSize, category),
+        category
+      );
     };
   }
 }
@@ -1710,11 +2013,37 @@ function initCharts(catData) {
 function onTrendMetricChange() {
   const sel = document.getElementById('trend-metric-filter');
   currentTrendMetric = sel ? sel.value : 'median';
-  const catData = computeDynamicCategoryData(activeCategory, currentDateRange.startDate, currentDateRange.endDate);
+  const cat = getChartsCategory();
+  const catData = computeDynamicCategoryData(cat, currentDateRange.startDate, currentDateRange.endDate);
   if (catData) renderTrendChart(catData.monthly_trends);
 }
 
-function renderPriceRangeChart(stats) {
+function navigateFromChartToModelFilter(cat, series, model, capacity) {
+  const targetCat = ['iphone', 'ipad_mini', 'ipad_pro'].includes(cat) ? cat : 'iphone';
+  if (activeCategory !== targetCat) {
+    switchCategory(targetCat);
+  }
+  applySummaryRowToFilters(series, model, capacity);
+}
+
+function navigateFromGapChartToFilter(cat, pt) {
+  const targetCat = ['iphone', 'ipad_mini', 'ipad_pro'].includes(cat) ? cat : 'iphone';
+  if (activeCategory !== targetCat) {
+    switchCategory(targetCat);
+  }
+  if (pt.chip) {
+    setSeriesFilter('iPad Pro', false);
+    const modelSelect = document.getElementById('filter-model');
+    if (modelSelect) modelSelect.value = pt.chip;
+    applyFilters();
+  } else {
+    setSeriesFilter(pt.series);
+  }
+  const sec = document.getElementById('summary-tbody');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderPriceRangeChart(stats, category = getChartsCategory()) {
   const canvas = document.getElementById('priceRangeChart');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -1739,7 +2068,7 @@ function renderPriceRangeChart(stats) {
   }
 
   function compareModelsOldToNewLowToHigh(a, b) {
-    if (activeCategory === 'ipad_pro') {
+    if (category === 'ipad_pro') {
       const aChip = Number(a.model.match(/\bM(\d+)\b/)?.[1] || 0);
       const bChip = Number(b.model.match(/\bM(\d+)\b/)?.[1] || 0);
       if (aChip !== bChip) return aChip - bChip;
@@ -1773,7 +2102,7 @@ function renderPriceRangeChart(stats) {
   const selectedSeries = filterDropdown ? filterDropdown.value : 'ALL';
 
   let topStats = [];
-  if (selectedSeries !== 'ALL' || activeCategory !== 'iphone') {
+  if (selectedSeries !== 'ALL' || category !== 'iphone') {
     topStats = [...validStats].sort(compareModelsOldToNewLowToHigh);
     if (topStats.length > 20) {
       topStats = topStats.sort((a, b) => b.total_count - a.total_count).slice(0, 20).sort(compareModelsOldToNewLowToHigh);
@@ -1800,7 +2129,7 @@ function renderPriceRangeChart(stats) {
 
   const labels = topStats.map(s => {
     const sparseSuffix = s.sold_stats.count < SPARSE_SAMPLE_THRESHOLD ? ` (n=${s.sold_stats.count})` : '';
-    if (activeCategory === 'ipad_pro') {
+    if (category === 'ipad_pro') {
       const chip = s.model.match(/\bM\d+\b/)?.[0] || '?世代';
       const size = s.model.match(/\b(11|12\.9|13)-inch\b/)?.[1];
       const network = s.model.includes('Cellular') ? 'Cell' : 'WiFi';
@@ -1979,7 +2308,7 @@ function renderPriceRangeChart(stats) {
       onClick: (e, elements) => {
         if (elements && elements.length > 0) {
           const stat = topStats[elements[0].index];
-          if (stat) applySummaryRowToFilters(stat.series, stat.model, stat.capacity);
+          if (stat) navigateFromChartToModelFilter(category, stat.series, stat.model, stat.capacity);
         }
       },
       scales: {
@@ -2013,6 +2342,7 @@ function renderTrendChart(trends) {
     } else {
       titleEl.innerHTML = `<i data-lucide="trending-up" class="w-4 h-4 mr-2 text-emerald-400"></i>月度成交${metricLabel}走勢 (${currentDateRange.startDate.slice(0, 7)} ~ ${currentDateRange.endDate.slice(0, 7)})`;
     }
+    initIcons(titleEl);
   }
   if (subEl) {
     subEl.textContent = `統計 ${currentDateRange.startDate} ~ ${currentDateRange.endDate} 之月度成交${metricLabel} (游標可檢視單月樣本數)`;
@@ -2096,7 +2426,8 @@ function renderTrendChart(trends) {
   });
 }
 
-function renderGenerationGapChart() {
+function renderGenerationGapChart(category = getChartsCategory()) {
+  const cat = category || getChartsCategory();
   const canvas = document.getElementById('generationGapChart');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -2108,23 +2439,26 @@ function renderGenerationGapChart() {
   }
 
   const specFilter = document.getElementById('gap-spec-filter')?.value || 'OVERALL';
+  if (historyStatsFilterState[cat]) {
+    historyStatsFilterState[cat].gapSpec = specFilter;
+  }
   const allSold = (rawData?.items || []).filter(it =>
-    it.device_type === activeCategory &&
+    it.device_type === cat &&
     it.status === '已售出' &&
-    isMarketEligibleItem(it, activeCategory) &&
+    isMarketEligibleItem(it, cat) &&
     isDateInRange(it.date)
   );
 
   // Determine generations to compare per category
   let genBuckets = [];
-  if (activeCategory === 'iphone') {
+  if (cat === 'iphone') {
     genBuckets = ['iPhone 13', 'iPhone 14', 'iPhone 15', 'iPhone 16', 'iPhone 17', 'iPhone 18'].map(ser => ({
       key: ser,
       shortLabel: SHORT_LABELS[ser] || ser,
       color: SERIES_COLORS[ser] || '#818cf8',
       matchFn: it => it.series === ser
     }));
-  } else if (activeCategory === 'ipad_mini') {
+  } else if (cat === 'ipad_mini') {
     genBuckets = ['iPad mini 4', 'iPad mini 5', 'iPad mini 6', 'iPad mini 7', 'iPad mini 8'].map(ser => ({
       key: ser,
       shortLabel: SHORT_LABELS[ser] || ser,
@@ -2145,7 +2479,7 @@ function renderGenerationGapChart() {
   genBuckets.forEach(bucket => {
     let matching = allSold.filter(bucket.matchFn);
 
-    if (activeCategory === 'iphone') {
+    if (cat === 'iphone') {
       if (specFilter === 'BASE_128G') {
         matching = matching.filter(it => it.capacity === '128G' && (it.model === bucket.key || it.model.endsWith('標準版')));
       } else if (specFilter === 'BASE_256G') {
@@ -2155,7 +2489,7 @@ function renderGenerationGapChart() {
       } else if (specFilter === 'PRO_MAX_256G') {
         matching = matching.filter(it => it.capacity === '256G' && it.model === `${bucket.key} Pro Max`);
       }
-    } else if (activeCategory === 'ipad_mini') {
+    } else if (cat === 'ipad_mini') {
       if (specFilter === 'WIFI_BASE') {
         matching = matching.filter(it => it.model.includes('WiFi') && (it.capacity === '64G' || it.capacity === '128G'));
       } else if (specFilter === 'WIFI_256G') {
@@ -2163,7 +2497,7 @@ function renderGenerationGapChart() {
       } else if (specFilter === 'CELLULAR') {
         matching = matching.filter(it => it.model.includes('Cellular'));
       }
-    } else if (activeCategory === 'ipad_pro') {
+    } else if (cat === 'ipad_pro') {
       if (specFilter === 'PRO_11_WIFI') {
         matching = matching.filter(it => it.model.includes('11-inch') && it.model.includes('WiFi'));
       } else if (specFilter === 'PRO_13_WIFI') {
@@ -2191,8 +2525,8 @@ function renderGenerationGapChart() {
     }
 
     points.push({
-      series: activeCategory === 'ipad_pro' ? 'iPad Pro' : bucket.key,
-      chip: activeCategory === 'ipad_pro' ? bucket.key : null,
+      series: cat === 'ipad_pro' ? 'iPad Pro' : bucket.key,
+      chip: cat === 'ipad_pro' ? bucket.key : null,
       shortLabel: bucket.shortLabel,
       price: value,
       color: bucket.color,
@@ -2350,17 +2684,7 @@ function renderGenerationGapChart() {
       onClick: (event, elements) => {
         if (elements && elements.length > 0) {
           const pt = points[elements[0].index];
-          if (!pt) return;
-          if (pt.chip) {
-            setSeriesFilter('iPad Pro', false);
-            const modelSelect = document.getElementById('filter-model');
-            if (modelSelect) modelSelect.value = pt.chip;
-            applyFilters();
-          } else {
-            setSeriesFilter(pt.series);
-          }
-          const sec = document.getElementById('summary-tbody');
-          if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (pt) navigateFromGapChartToFilter(cat, pt);
         }
       },
       layout: { padding: { top: 38, bottom: 4 } },
@@ -2506,7 +2830,9 @@ function syncBargainToggleUI() {
 function resetStandardFilterControls() {
   currentFilters = { series: 'ALL', model: 'ALL', capacity: 'ALL', status: 'ALL', quality: 'ALL', keyword: '' };
   onlyBargain = false;
+  onlyPencil = false;
   syncBargainToggleUI();
+  syncPencilToggleUI();
 
   document.querySelectorAll('#series-badges .badge-btn').forEach(btn => {
     btn.className = btn.getAttribute('data-val') === 'ALL'
@@ -2553,6 +2879,8 @@ function syncPriceChangeQuickButton(priceChangeVal = 'ALL') {
         CHANGED: '📉 僅看價格異動 (啟用中)',
         DROP: '📉 僅看降價 (啟用中)',
         RISE: '📈 僅看漲價 (啟用中)',
+        REPOST_CHANGED: '🔁 僅看重PO改價 (啟用中)',
+        REPOST: '🔁 僅看重PO貼文 (啟用中)',
         FAV_CHANGED: '🔔 蒐藏未讀異動 (啟用中)'
       };
       text.textContent = labels[priceChangeVal] || '📉 僅看價格異動 (啟用中)';
@@ -2571,7 +2899,7 @@ function updateArticlesPriceChangeCount(favMap = null) {
   rawData.items.forEach(item => {
     if (item.device_type !== activeCategory) return;
     if (!isDateInRange(item.date)) return;
-    if (getItemPriceChangeInfo(item, resolvedFavMap).hasPriceChange) {
+    if (getItemPriceChangeInfo(item, resolvedFavMap).hasAnyPriceChange) {
       count++;
     }
   });
@@ -2581,6 +2909,43 @@ function updateArticlesPriceChangeCount(favMap = null) {
 function toggleBargainFilter() {
   onlyBargain = !onlyBargain;
   syncBargainToggleUI();
+  applyFilters();
+}
+
+function syncPencilToggleUI() {
+  const btn = document.getElementById('btn-toggle-pencil');
+  if (!btn) return;
+  if (activeCategory !== 'ipad_mini') {
+    onlyPencil = false;
+    btn.className = 'hidden items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 text-xs font-semibold transition';
+    return;
+  }
+  const text = document.getElementById('pencil-btn-text');
+  if (onlyPencil) {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400 bg-cyan-500/25 text-cyan-200 shadow-lg shadow-cyan-950/40 text-xs font-bold transition';
+    if (text) text.textContent = '僅看附 Apple Pencil (啟用中)';
+  } else {
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 text-xs font-semibold transition';
+    if (text) text.textContent = '僅看附 Apple Pencil';
+  }
+}
+
+function updateArticlesPencilCount() {
+  const badge = document.getElementById('articles-pencil-count');
+  if (!badge || !rawData || !Array.isArray(rawData.items) || activeCategory !== 'ipad_mini') return;
+  let count = 0;
+  rawData.items.forEach(item => {
+    if (item.device_type !== 'ipad_mini') return;
+    if (!isDateInRange(item.date)) return;
+    if (hasApplePencil(item)) count++;
+  });
+  badge.textContent = `${count.toLocaleString()} 筆`;
+}
+
+function togglePencilFilter() {
+  if (activeCategory !== 'ipad_mini') return;
+  onlyPencil = !onlyPencil;
+  syncPencilToggleUI();
   applyFilters();
 }
 
@@ -2600,8 +2965,10 @@ function applyFilters(keepSummarySelection = false) {
   const keyword = (document.getElementById('filter-keyword')?.value || '').trim().toLowerCase();
 
   syncPriceChangeQuickButton(priceChangeVal);
+  syncPencilToggleUI();
   const favMap = loadFavorites();
   updateArticlesPriceChangeCount(favMap);
+  updateArticlesPencilCount();
 
   const isDirectLookup = keyword.includes('ptt.cc') || /m\.\d+\.a\.[0-9a-z]+/i.test(keyword);
 
@@ -2644,10 +3011,7 @@ function applyFilters(keepSummarySelection = false) {
 
     if (priceChangeVal !== 'ALL') {
       const info = getItemPriceChangeInfo(item, favMap);
-      if (priceChangeVal === 'CHANGED' && !info.hasPriceChange) return false;
-      if (priceChangeVal === 'DROP' && info.direction !== 'drop') return false;
-      if (priceChangeVal === 'RISE' && info.direction !== 'rise') return false;
-      if (priceChangeVal === 'FAV_CHANGED' && !info.hasUnreadFavChange) return false;
+      if (!matchesPriceChangeFilter(info, priceChangeVal)) return false;
     }
 
     if (onlyBargain) {
@@ -2658,9 +3022,13 @@ function applyFilters(keepSummarySelection = false) {
       if (diff < 1200 || (diff / entry.median) < 0.07) return false;
     }
 
+    if (onlyPencil && activeCategory === 'ipad_mini' && !hasApplePencil(item)) return false;
+
     if (keyword) {
       const terms = keyword.split(/\s+/).filter(Boolean);
-      const textFields = `${item.title || ''} ${item.model || ''} ${item.series || ''} ${item.capacity || ''} ${item.location || ''} ${item.status || ''} ${item.warranty || ''} ${item.battery ? `${item.battery}%` : ''} ${item.date || ''}`.toLowerCase();
+      const pencilSearch = `${item.apple_pencil || ''} ${hasApplePencil(item) ? '附筆 apple pencil' : ''}`;
+      const repostSearch = item.repost_total >= 2 ? '重po repost' : '';
+      const textFields = `${item.title || ''} ${item.model || ''} ${item.series || ''} ${item.capacity || ''} ${item.location || ''} ${item.status || ''} ${item.warranty || ''} ${item.battery ? `${item.battery}%` : ''} ${item.date || ''} ${pencilSearch} ${repostSearch}`.toLowerCase();
       const allFields = `${textFields} ${item.price || ''} ${item.raw_price || ''}`.toLowerCase();
       const matched = terms.every(term => {
         if (/^\d{1,2}$/.test(term)) {
@@ -2694,6 +3062,9 @@ function updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal = 'A
   if (onlyBargain) {
     chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-900/70 border border-emerald-500/60 text-emerald-200 text-xs font-bold">🔥 僅看超值撿漏好康</span>`);
   }
+  if (onlyPencil && activeCategory === 'ipad_mini') {
+    chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-cyan-900/60 border border-cyan-500/60 text-cyan-200 text-xs font-bold">✏️ 僅看附 Apple Pencil</span>`);
+  }
   if (currentFilters.series !== 'ALL') {
     chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-sky-900/60 border border-sky-700/60 text-sky-200 text-xs font-mono">${escapeHtml(currentFilters.series)}</span>`);
   }
@@ -2711,6 +3082,8 @@ function updateFilterChips(modelVal, capVal, statusVal, keyword, qualityVal = 'A
       CHANGED: '📉📈 僅看價格異動',
       DROP: '📉 僅看降價',
       RISE: '📈 僅看漲價',
+      REPOST_CHANGED: '🔁 僅看重PO改價',
+      REPOST: '🔁 僅看重PO貼文 (含同價)',
       FAV_CHANGED: '🔔 蒐藏未讀異動'
     };
     chips.push(`<span class="inline-flex items-center px-2 py-0.5 rounded bg-amber-900/60 border border-amber-700/60 text-amber-200 text-xs font-mono">${escapeHtml(pcLabels[priceChangeVal] || priceChangeVal)}</span>`);
@@ -2936,24 +3309,27 @@ function renderArticlesTable() {
       warrantyHtml = `<span class="text-slate-400 text-[11px]">${escapeHtml(rawWarranty)}</span>`;
     }
 
+    const pencilBadgeHtml = buildApplePencilBadgeHtml(item);
+    const repostBadgeHtml = buildRepostCountBadgeHtml(item, { linkPrev: true });
+
     tr.innerHTML = `
-      <td class="py-3 px-3 text-center whitespace-nowrap">${buildFavoriteButtonHtml(favKey, isFav)}</td>
-      <td class="py-3 px-4">${statusBadgeHtml}</td>
-      <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${escapeHtml(item.date)}</td>
-      <td class="py-3 px-4 text-slate-300">${escapeHtml(item.location || '全國')}</td>
-      <td class="py-3 px-4 font-medium text-slate-200 whitespace-nowrap">${escapeHtml(item.model)}</td>
-      <td class="py-3 px-4"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">${escapeHtml(item.capacity)}</span></td>
-      <td class="py-3 px-4 font-mono tabular-nums ${priceClass} whitespace-nowrap" title="${escapeHtml(priceTitle)}">
-        <div>${priceText}</div>
-        ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-wrap items-center gap-1">${priceChangeBadgesHtml}</div>` : ''}
+      <td class="py-3 px-2.5 text-center whitespace-nowrap">${buildFavoriteButtonHtml(favKey, isFav)}</td>
+      <td class="py-3 px-3">${statusBadgeHtml}</td>
+      <td class="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">${escapeHtml(item.date)}</td>
+      <td class="py-3 px-3 text-slate-300">${escapeHtml(item.location || '全國')}</td>
+      <td class="py-3 px-3 font-medium text-slate-200 whitespace-nowrap">${escapeHtml(item.model)}</td>
+      <td class="py-3 px-3"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">${escapeHtml(item.capacity)}</span></td>
+      <td class="py-3 px-3 font-mono tabular-nums ${priceClass}" title="${escapeHtml(priceTitle)}">
+        <div class="whitespace-nowrap">${priceText}</div>
+        ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-col items-start gap-1">${priceChangeBadgesHtml}</div>` : ''}
       </td>
-      <td class="py-3 px-4 font-mono">${batteryHtml}</td>
-      <td class="py-3 px-4">${warrantyHtml}</td>
-      <td class="py-3 px-4 max-w-md truncate">
-        <a href="${escapeHtml(getItemUrl(item))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(item.title || '')}" class="text-slate-300 hover:text-sky-400 hover:underline transition">
+      <td class="py-3 px-3 font-mono">${batteryHtml}</td>
+      <td class="py-3 px-3">${warrantyHtml}</td>
+      <td class="py-3 px-3 min-w-[10rem] max-w-xs">
+        <a href="${escapeHtml(getItemUrl(item))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(item.title || '')}" class="text-slate-300 hover:text-sky-400 hover:underline transition line-clamp-1">
           ${escapeHtml(item.title)}
         </a>
-        ${item.item_index ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono" title="同篇多商品貼文">件 ${escapeHtml(item.item_index)}</span>` : ''}
+        ${(repostBadgeHtml || pencilBadgeHtml || item.item_index) ? `<div class="mt-1 flex flex-wrap items-center gap-1.5">${repostBadgeHtml}${pencilBadgeHtml}${item.item_index ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono" title="同篇多商品貼文">件 ${escapeHtml(item.item_index)}</span>` : ''}</div>` : ''}
       </td>
     `;
     fragment.appendChild(tr);
@@ -2979,37 +3355,62 @@ function nextPage() {
 }
 
 function exportCSV() {
-  if (!filteredItems || filteredItems.length === 0) {
+  if (activeCategory === 'mini_compare') {
+    exportMiniCompareCSV();
+    return;
+  }
+
+  const targetCategory = getChartsCategory();
+  const itemsToExport = activeCategory === 'history_stats'
+    ? (rawData?.items || [])
+        .filter(it => it.device_type === targetCategory && isDateInRange(it.date))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id || '').localeCompare(a.id || ''))
+    : filteredItems;
+
+  if (!itemsToExport || itemsToExport.length === 0) {
     alert('目前無資料可匯出');
     return;
   }
 
-  const headers = ['狀態', '解析信心度', '行情統計採用', '品質疑慮', '日期', '地點', '類別', '系列', '機型', '容量', '售價(NTD)', '原文價格欄', '電池健康度', '保固狀態', '標題', '連結'];
-  const rows = filteredItems.map(it => [
-    it.status || '',
-    it.quality_score ?? '',
-    isMarketEligibleItem(it, activeCategory) ? '是' : '否',
-    `"${(it.quality_flags || []).join('、').replace(/"/g, '""')}"`,
-    it.date || '',
-    it.location || '全國',
-    it.device_type || '',
-    it.series || '',
-    it.model || '',
-    it.capacity || '',
-    it.price || '',
-    `"${(it.raw_price || '').replace(/"/g, '""')}"`,
-    it.battery ? `${it.battery}%` : '',
-    it.warranty && it.warranty !== '-' ? it.warranty : '未標示',
-    `"${(it.title || '').replace(/"/g, '""')}"`,
-    getItemUrl(it)
-  ]);
+  const includePencilCol = targetCategory === 'ipad_mini';
+  const headers = [
+    '狀態', '解析信心度', '行情統計採用', '品質疑慮', '日期', '地點', '類別', '系列', '機型', '容量',
+    ...(includePencilCol ? ['Apple Pencil'] : []),
+    '重PO次數', '重PO價差(NTD)',
+    '售價(NTD)', '原文價格欄', '電池健康度', '保固狀態', '標題', '連結'
+  ];
+  const rows = itemsToExport.map(it => {
+    const rInfo = getItemRepostInfo(it);
+    return [
+      it.status || '',
+      it.quality_score ?? '',
+      isMarketEligibleItem(it, targetCategory) ? '是' : '否',
+      `"${(it.quality_flags || []).join('、').replace(/"/g, '""')}"`,
+      it.date || '',
+      it.location || '全國',
+      it.device_type || '',
+      it.series || '',
+      it.model || '',
+      it.capacity || '',
+      ...(includePencilCol ? [`"${(hasApplePencil(it) ? (it.apple_pencil || 'Apple Pencil') : '').replace(/"/g, '""')}"`] : []),
+      rInfo.isRepostChain ? `${rInfo.repostCount}/${rInfo.repostTotal}` : '',
+      rInfo.hasRepostPriceChange ? rInfo.repostPriceChange : '',
+      it.price || '',
+      `"${(it.raw_price || '').replace(/"/g, '""')}"`,
+      it.battery ? `${it.battery}%` : '',
+      it.warranty && it.warranty !== '-' ? it.warranty : '未標示',
+      `"${(it.title || '').replace(/"/g, '""')}"`,
+      getItemUrl(it)
+    ];
+  });
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `PTT_MacShop_${activeCategory}_Prices_${currentDateRange.startDate}_至_${currentDateRange.endDate}.csv`;
+  const exportLabel = activeCategory === 'history_stats' ? `${targetCategory}_History` : targetCategory;
+  a.download = `PTT_MacShop_${exportLabel}_Prices_${currentDateRange.startDate}_至_${currentDateRange.endDate}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -3114,10 +3515,18 @@ function renderMiniCompareView() {
   }
 
   updateMiniPriceChangeCount();
+  updateMiniPencilCount();
   renderMiniGenOverviewCards();
   renderMiniCrossGenDiffCards();
   renderMiniCompareSummaryTable();
   applyMiniFilters();
+}
+
+function updateMiniPencilCount() {
+  const countEl = document.getElementById('mini-pencil-count');
+  if (!countEl) return;
+  const pencilCount = miniCompareItems.filter(it => hasApplePencil(it)).length;
+  countEl.textContent = `(${pencilCount.toLocaleString()} 筆附筆)`;
 }
 
 function updateMiniPriceChangeCount(favMap = null) {
@@ -3126,7 +3535,7 @@ function updateMiniPriceChangeCount(favMap = null) {
   const resolvedFavMap = favMap || loadFavorites();
   let changedCount = 0;
   miniCompareItems.forEach(it => {
-    if (getItemPriceChangeInfo(it, resolvedFavMap).hasPriceChange) {
+    if (getItemPriceChangeInfo(it, resolvedFavMap).hasAnyPriceChange) {
       changedCount++;
     }
   });
@@ -3461,17 +3870,20 @@ function applyMiniFilters() {
   const connVal = document.getElementById('mini-filter-conn')?.value || 'ALL';
   const capVal = document.getElementById('mini-filter-cap')?.value || 'ALL';
   const priceChangeVal = document.getElementById('mini-filter-price-change')?.value || 'ALL';
+  const pencilVal = document.getElementById('mini-filter-pencil')?.value || 'ALL';
   const sortVal = document.getElementById('mini-sort-order')?.value || 'date_desc';
   const kwVal = (document.getElementById('mini-filter-kw')?.value || '').trim().toLowerCase();
 
   miniCurrentFilters.conn = connVal;
   miniCurrentFilters.capacity = capVal;
   miniCurrentFilters.priceChange = priceChangeVal;
+  miniCurrentFilters.pencil = pencilVal;
   miniCurrentFilters.sort = sortVal;
   miniCurrentFilters.keyword = kwVal;
 
   const favMap = loadFavorites();
   updateMiniPriceChangeCount(favMap);
+  updateMiniPencilCount();
 
   let items = miniCompareItems.slice();
 
@@ -3487,19 +3899,19 @@ function applyMiniFilters() {
     items = items.filter(it => it.capacity === capVal);
   }
   if (priceChangeVal !== 'ALL') {
-    items = items.filter(it => {
-      const info = getItemPriceChangeInfo(it, favMap);
-      if (priceChangeVal === 'CHANGED') return info.hasPriceChange;
-      if (priceChangeVal === 'DROP') return info.direction === 'drop';
-      if (priceChangeVal === 'RISE') return info.direction === 'rise';
-      if (priceChangeVal === 'FAV_CHANGED') return info.hasUnreadFavChange;
-      return true;
-    });
+    items = items.filter(it => matchesPriceChangeFilter(getItemPriceChangeInfo(it, favMap), priceChangeVal));
+  }
+  if (pencilVal === 'WITH_PENCIL') {
+    items = items.filter(it => hasApplePencil(it));
+  } else if (pencilVal === 'WITHOUT_PENCIL') {
+    items = items.filter(it => !hasApplePencil(it));
   }
   if (kwVal) {
     const terms = kwVal.split(/\s+/).filter(Boolean);
     items = items.filter(it => {
-      const textFields = `${it.title || ''} ${it.location || ''} ${it.model || ''} ${it.series || ''} ${it.capacity || ''} ${it.raw_price || ''}`.toLowerCase();
+      const pencilSearch = `${it.apple_pencil || ''} ${hasApplePencil(it) ? '附筆 apple pencil' : ''}`;
+      const repostSearch = it.repost_total >= 2 ? '重po repost' : '';
+      const textFields = `${it.title || ''} ${it.location || ''} ${it.model || ''} ${it.series || ''} ${it.capacity || ''} ${it.raw_price || ''} ${pencilSearch} ${repostSearch}`.toLowerCase();
       return terms.every(term => {
         if (/^\d{1,2}$/.test(term)) {
           return new RegExp(`(?<!\\d)${term}(?!\\d)`).test(`${it.title || ''} ${it.model || ''} ${it.series || ''}`.toLowerCase());
@@ -3532,14 +3944,17 @@ function resetMiniFilters() {
   const connEl = document.getElementById('mini-filter-conn');
   const capEl = document.getElementById('mini-filter-cap');
   const priceChangeEl = document.getElementById('mini-filter-price-change');
+  const pencilEl = document.getElementById('mini-filter-pencil');
   const sortEl = document.getElementById('mini-sort-order');
   const kwEl = document.getElementById('mini-filter-kw');
   if (connEl) connEl.value = 'ALL';
   if (capEl) capEl.value = 'ALL';
   if (priceChangeEl) priceChangeEl.value = 'ALL';
+  if (pencilEl) pencilEl.value = 'ALL';
   if (sortEl) sortEl.value = 'date_desc';
   if (kwEl) kwEl.value = '';
   miniCurrentFilters.priceChange = 'ALL';
+  miniCurrentFilters.pencil = 'ALL';
   applyMiniFilters();
 }
 
@@ -3597,6 +4012,8 @@ function renderMiniTransactionsTable() {
     const rawPriceTip = it.raw_price ? `原文價格欄：${it.raw_price}` : '';
     const changeInfo = getItemPriceChangeInfo(it, favMap);
     const priceChangeBadgesHtml = buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: true, includeTargetHit: true });
+    const pencilBadgeHtml = buildApplePencilBadgeHtml(it);
+    const repostBadgeHtml = buildRepostCountBadgeHtml(it, { linkPrev: true });
 
     html += `
       <tr class="hover:bg-slate-800/40 transition">
@@ -3607,15 +4024,15 @@ function renderMiniTransactionsTable() {
         </td>
         <td class="py-3 px-4 font-bold text-white whitespace-nowrap">${escapeHtml(it.capacity || '未標示')}</td>
         <td class="py-3 px-4 whitespace-nowrap">${connBadge}</td>
-        <td class="py-3 px-4 whitespace-nowrap" title="${escapeHtml(rawPriceTip)}">
-          <div class="text-sm font-black text-emerald-400 font-mono tabular-nums">NT$ ${(it.price || 0).toLocaleString()}</div>
-          ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-wrap items-center gap-1">${priceChangeBadgesHtml}</div>` : ''}
+        <td class="py-3 px-4" title="${escapeHtml(rawPriceTip)}">
+          <div class="text-sm font-black text-emerald-400 font-mono tabular-nums whitespace-nowrap">NT$ ${(it.price || 0).toLocaleString()}</div>
+          ${priceChangeBadgesHtml ? `<div class="mt-1 flex flex-col items-start gap-1">${priceChangeBadgesHtml}</div>` : ''}
         </td>
-        <td class="py-3 px-4 text-slate-200 font-normal">
+        <td class="py-3 px-4 min-w-[12rem] max-w-md text-slate-200 font-normal">
           <a href="${itemUrl}" target="_blank" rel="noopener noreferrer" class="hover:text-amber-400 transition hover:underline line-clamp-1" title="${escapeHtml(it.title)}">
             ${escapeHtml(it.title)}
           </a>
-          ${it.item_index ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono" title="同篇多商品貼文">件 ${escapeHtml(it.item_index)}</span>` : ''}
+          ${(repostBadgeHtml || pencilBadgeHtml || it.item_index) ? `<div class="mt-1 flex flex-wrap items-center gap-1.5">${repostBadgeHtml}${pencilBadgeHtml}${it.item_index ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono" title="同篇多商品貼文">件 ${escapeHtml(it.item_index)}</span>` : ''}</div>` : ''}
         </td>
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <a href="${itemUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] transition">
@@ -3651,15 +4068,20 @@ function exportMiniCompareCSV() {
     return;
   }
 
-  const headers = ['成交日期', '世代', '型號規格', '容量', '連線版本', '成交金額(NTD)', '原文價格欄', '文章標題', 'PTT原文網址'];
+  const headers = ['成交日期', '世代', '型號規格', '容量', '連線版本', 'Apple Pencil', '重PO次數', '重PO價差(NTD)', '成交金額(NTD)', '原文價格欄', '文章標題', 'PTT原文網址'];
   const rows = miniFilteredItems.map(it => {
     const isCell = it.model && it.model.includes('Cellular');
+    const pencilText = hasApplePencil(it) ? (it.apple_pencil || 'Apple Pencil') : '';
+    const rInfo = getItemRepostInfo(it);
     return [
       it.date || '',
       it.series || '',
       it.model || '',
       it.capacity || '未標示',
       isCell ? 'Cellular' : 'WiFi',
+      `"${pencilText.replace(/"/g, '""')}"`,
+      rInfo.isRepostChain ? `${rInfo.repostCount}/${rInfo.repostTotal}` : '',
+      rInfo.hasRepostPriceChange ? rInfo.repostPriceChange : '',
       it.price || '',
       `"${(it.raw_price || '').replace(/"/g, '""')}"`,
       `"${(it.title || '').replace(/"/g, '""')}"`,
@@ -3809,12 +4231,16 @@ function syncPriceSnapshotWithDataset() {
 }
 
 function getItemPriceChangeInfo(item, favMap = null) {
+  const repostInfo = getItemRepostInfo(item);
   const emptyResult = {
     hasPriceChange: false,
+    hasAnyPriceChange: false,
     priceChange: null,
     prevPrice: null,
     initialPrice: null,
     direction: null,
+    isPriceDrop: false,
+    isPriceRise: false,
     source: null,
     backendPrevPrice: null,
     backendInitialPrice: null,
@@ -3827,7 +4253,8 @@ function getItemPriceChangeInfo(item, favMap = null) {
     hasUnreadFavChange: false,
     favTargetHit: false,
     favInitialPrice: null,
-    favLastSeenPrice: null
+    favLastSeenPrice: null,
+    ...repostInfo
   };
 
   if (!item) return emptyResult;
@@ -3896,13 +4323,19 @@ function getItemPriceChangeInfo(item, favMap = null) {
 
   const hasPriceChange = priceChange !== null && priceChange !== 0;
   const direction = hasPriceChange ? (priceChange < 0 ? 'drop' : 'rise') : null;
+  const hasAnyPriceChange = hasPriceChange || repostInfo.hasRepostPriceChange;
+  const isPriceDrop = direction === 'drop' || repostInfo.repostDirection === 'drop';
+  const isPriceRise = direction === 'rise' || repostInfo.repostDirection === 'rise';
 
   return {
     hasPriceChange,
+    hasAnyPriceChange,
     priceChange: hasPriceChange ? priceChange : null,
     prevPrice: hasPriceChange ? prevPrice : null,
     initialPrice: hasPriceChange ? initialPrice : null,
     direction,
+    isPriceDrop,
+    isPriceRise,
     source,
     backendPrevPrice,
     backendInitialPrice,
@@ -3915,7 +4348,8 @@ function getItemPriceChangeInfo(item, favMap = null) {
     hasUnreadFavChange,
     favTargetHit,
     favInitialPrice,
-    favLastSeenPrice
+    favLastSeenPrice,
+    ...repostInfo
   };
 }
 
@@ -3930,7 +4364,7 @@ function getPriceChangeSourceLabel(source, prevPrice) {
 
 function buildPriceChangeBadgeHtml(changeInfo, options = {}) {
   if (!changeInfo) return '';
-  const { includeUnreadFav = true, includeTargetHit = false } = options;
+  const { includeUnreadFav = true, includeTargetHit = false, includeRepost = true } = options;
   const parts = [];
 
   if (changeInfo.hasPriceChange && changeInfo.priceChange !== null && changeInfo.prevPrice !== null) {
@@ -3944,6 +4378,10 @@ function buildPriceChangeBadgeHtml(changeInfo, options = {}) {
     parts.push(
       `<span class="fav-change-badge ${badgeMod}" title="${escapeHtml(title)}">${icon} ${sign}$${escapeHtml(absDiff)} (原 $${escapeHtml(prevStr)})</span>`
     );
+  }
+
+  if (includeRepost && changeInfo.hasRepostPriceChange) {
+    parts.push(buildRepostPriceChangeBadgeHtml(changeInfo));
   }
 
   if (includeUnreadFav) {
@@ -4080,6 +4518,15 @@ function syncFavoritesWithDataset() {
       if (item.location !== undefined) fav.location = item.location || '';
       if (item.battery !== undefined) fav.battery = item.battery ?? null;
       if (item.warranty !== undefined) fav.warranty = item.warranty || '';
+      fav.has_apple_pencil = Boolean(item.has_apple_pencil);
+      fav.apple_pencil = item.apple_pencil || null;
+      fav.repost_count = item.repost_count ?? null;
+      fav.repost_total = item.repost_total ?? null;
+      fav.repost_prev_id = item.repost_prev_id ?? null;
+      fav.repost_prev_date = item.repost_prev_date ?? null;
+      fav.repost_prev_price = item.repost_prev_price ?? null;
+      fav.repost_initial_price = item.repost_initial_price ?? null;
+      fav.repost_price_change = item.repost_price_change ?? null;
     } else {
       fav.missingInDataset = true;
       fav.currentStatus = UNAVAILABLE_FAVORITE_STATUS;
@@ -4145,6 +4592,15 @@ function toggleFavorite(favKey) {
       location: item.location || '',
       battery: item.battery ?? null,
       warranty: item.warranty || '',
+      has_apple_pencil: Boolean(item.has_apple_pencil),
+      apple_pencil: item.apple_pencil || null,
+      repost_count: item.repost_count ?? null,
+      repost_total: item.repost_total ?? null,
+      repost_prev_id: item.repost_prev_id ?? null,
+      repost_prev_date: item.repost_prev_date ?? null,
+      repost_prev_price: item.repost_prev_price ?? null,
+      repost_initial_price: item.repost_initial_price ?? null,
+      repost_price_change: item.repost_price_change ?? null,
       url: getItemUrl(item),
       addedAt: new Date().toISOString(),
       initialPrice: item.price ?? null,
@@ -4279,6 +4735,8 @@ function renderFavoritesView() {
     const unavailable = isFavoriteUnavailable(fav);
     if (statusFilter === 'CHANGED') {
       if (!fav.priceChanged && !fav.statusChanged) return false;
+    } else if (statusFilter === 'REPOST') {
+      if (!getItemRepostInfo({ ...fav, price: fav.currentPrice }).isRepost) return false;
     } else if (statusFilter === 'UNAVAILABLE' || statusFilter === UNAVAILABLE_FAVORITE_STATUS) {
       if (!unavailable) return false;
     } else if (statusFilter === '販售中') {
@@ -4292,7 +4750,9 @@ function renderFavoritesView() {
     }
 
     if (kwFilter) {
-      const haystack = `${fav.title || ''} ${fav.model || ''} ${fav.series || ''} ${fav.capacity || ''} ${fav.location || ''} ${fav.note || ''} ${fav.id || ''}`.toLowerCase();
+      const pencilSearch = `${fav.apple_pencil || ''} ${hasApplePencil(fav) ? '附筆 apple pencil' : ''}`;
+      const repostSearch = getItemRepostInfo({ ...fav, price: fav.currentPrice }).isRepostChain ? '重po repost' : '';
+      const haystack = `${fav.title || ''} ${fav.model || ''} ${fav.series || ''} ${fav.capacity || ''} ${fav.location || ''} ${fav.note || ''} ${fav.id || ''} ${pencilSearch} ${repostSearch}`.toLowerCase();
       if (!haystack.includes(kwFilter)) return false;
     }
 
@@ -4359,7 +4819,19 @@ function renderFavoritesView() {
     const curPrice = fav.currentPrice;
     const initPrice = fav.initialPrice;
     const datasetItem = datasetItemMap.get(favKey) || { id: fav.id, item_index: fav.item_index, price: curPrice };
+    const mergedItem = {
+      ...fav,
+      price: curPrice,
+      repost_count: fav.repost_count ?? datasetItem?.repost_count,
+      repost_total: fav.repost_total ?? datasetItem?.repost_total,
+      repost_prev_id: fav.repost_prev_id ?? datasetItem?.repost_prev_id,
+      repost_prev_date: fav.repost_prev_date ?? datasetItem?.repost_prev_date,
+      repost_prev_price: fav.repost_prev_price ?? datasetItem?.repost_prev_price,
+      repost_initial_price: fav.repost_initial_price ?? datasetItem?.repost_initial_price,
+      repost_price_change: fav.repost_price_change ?? datasetItem?.repost_price_change
+    };
     const changeInfo = getItemPriceChangeInfo(datasetItem, favMap);
+    const repostInfo = getItemRepostInfo(mergedItem);
 
     const { badgeClass, priceClass } = getStatusDisplayMeta(curStatus, unavailable);
 
@@ -4386,13 +4858,16 @@ function renderFavoritesView() {
         prevPrice: initPrice,
         source: 'favorite'
       };
-      priceDiffHtml = `<div class="mt-1">${buildPriceChangeBadgeHtml(favDiffInfo, { includeUnreadFav: false, includeTargetHit: false })}</div>`;
+      priceDiffHtml = `<div class="mt-1 flex flex-col items-start gap-1">${buildPriceChangeBadgeHtml(favDiffInfo, { includeUnreadFav: false, includeTargetHit: false, includeRepost: false })}</div>`;
       if (changeInfo.backendPrevPrice !== null && changeInfo.backendPrevPrice !== initPrice && changeInfo.backendPrevPrice !== curPrice) {
         priceDiffHtml += `<div class="mt-0.5 text-[10px] font-mono text-slate-400">原文/前次紀錄 $${Number(changeInfo.backendPrevPrice).toLocaleString()}</div>`;
       }
     } else if (changeInfo.hasPriceChange && changeInfo.source !== 'favorite') {
-      priceDiffHtml = `<div class="mt-1">${buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: false, includeTargetHit: false })}</div>`;
+      priceDiffHtml = `<div class="mt-1 flex flex-col items-start gap-1">${buildPriceChangeBadgeHtml(changeInfo, { includeUnreadFav: false, includeTargetHit: false, includeRepost: false })}</div>`;
     }
+    const repostPriceBadgeHtml = repostInfo.hasRepostPriceChange
+      ? `<div class="mt-1">${buildRepostPriceChangeBadgeHtml(repostInfo)}</div>`
+      : '';
 
     let targetHitHtml = '';
     if (fav.targetPrice !== null && fav.targetPrice > 0 && curPrice !== null && curPrice <= fav.targetPrice) {
@@ -4401,6 +4876,12 @@ function renderFavoritesView() {
 
     const itemUrl = escapeHtml(fav.url || getItemUrl(fav));
     const deviceLabel = getDeviceTypeLabel(fav.device_type);
+    const pencilBadgeHtml = buildApplePencilBadgeHtml({
+      device_type: fav.device_type,
+      has_apple_pencil: fav.has_apple_pencil ?? datasetItem?.has_apple_pencil,
+      apple_pencil: fav.apple_pencil ?? datasetItem?.apple_pencil
+    });
+    const repostBadgeHtml = buildRepostCountBadgeHtml(mergedItem, { linkPrev: true });
 
     html += `
       <tr class="hover:bg-slate-800/40 transition">
@@ -4420,11 +4901,12 @@ function renderFavoritesView() {
           <a href="${itemUrl}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(fav.title || '')}" class="text-slate-200 hover:text-rose-300 hover:underline transition line-clamp-2">
             ${escapeHtml(fav.title || '(無標題)')}
           </a>
-          ${fav.item_index ? `<span class="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono">件 ${escapeHtml(fav.item_index)}</span>` : ''}
+          ${(repostBadgeHtml || pencilBadgeHtml || fav.item_index) ? `<div class="mt-1 flex flex-wrap items-center gap-1.5">${repostBadgeHtml}${pencilBadgeHtml}${fav.item_index ? `<span class="inline-block px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono">件 ${escapeHtml(fav.item_index)}</span>` : ''}</div>` : ''}
         </td>
         <td class="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
           <div class="${priceClass}">${priceText}</div>
           ${priceDiffHtml}
+          ${repostPriceBadgeHtml}
           ${targetHitHtml}
         </td>
         <td class="py-3 px-4 whitespace-nowrap">
@@ -4462,6 +4944,8 @@ window.setDatePreset = setDatePreset;
 window.onCustomDateChange = onCustomDateChange;
 window.resetDateRange = resetDateRange;
 window.switchCategory = switchCategory;
+window.switchHistoryStatsCategory = switchHistoryStatsCategory;
+window.goToStandardCategoryFromHistory = goToStandardCategoryFromHistory;
 window.openMobileSidebar = openMobileSidebar;
 window.closeMobileSidebar = closeMobileSidebar;
 window.toggleMobileSidebar = toggleMobileSidebar;
@@ -4470,6 +4954,7 @@ window.resetAllFilters = resetAllFilters;
 window.applyFilters = applyFilters;
 window.onKeywordInput = onKeywordInput;
 window.toggleBargainFilter = toggleBargainFilter;
+window.togglePencilFilter = togglePencilFilter;
 window.togglePriceChangeQuickFilter = togglePriceChangeQuickFilter;
 window.changeSort = changeSort;
 window.prevPage = prevPage;

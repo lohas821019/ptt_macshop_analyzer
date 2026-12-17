@@ -331,6 +331,71 @@ KNOWN_LOCATION_PREFIX_RE = re.compile(
     r"^(雙北|大台北|北北基|北桃|台北|臺北|新北|桃園|中壢|新竹|竹北|竹苗|苗栗|台中|臺中|彰化|雲彰|南投|雲林|嘉義|台南|臺南|高雄|高屏|屏東|宜蘭|花蓮|台東|臺東|澎湖|金門|基隆|全國|全台|全省|北部|中部|南部|東部|林口|板橋|永和|中和|新店|三重|蘆洲|汐止|淡水|內湖|南港|劍潭|豐原|員林|斗六|大甲|頭份)"
 )
 
+APPLE_PENCIL_THIRD_PARTY_RE = re.compile(
+    r"(?i)(?:副廠|外廠|他牌|第三方(?:蘋果)?|penoval|adono?it|novaplus|nova\s*plus|adam\s*pen|baseus|倍思|wiwu|goojodoq|momax)"
+)
+APPLE_PENCIL_THIRD_PARTY_CLAUSE_RE = re.compile(
+    r"(?i)(?:副廠|外廠|他牌|第三方(?:蘋果)?|penoval|adono?it|novaplus|nova\s*plus|adam\s*pen|baseus|倍思|wiwu|goojodoq|momax)[^\n\r，。,.+＋/／]{0,30}?(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|觸控筆|手寫筆|電容筆|筆)"
+)
+APPLE_PENCIL_NEGATION_RE = re.compile(
+    r"(?i)(?:不含|沒有\s*(?:附|含|送)?|無附|沒附|不附|未附|未含|缺|不送)\s*(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|觸控筆|手寫筆|電容筆|筆)"
+    r"|(?<![a-zA-Z])無筆(?![身頭尖跡劃畫])"
+    r"|(?:單賣|單售|只賣|只售)\s*(?:ipad|平板|主機|單機)"
+)
+APPLE_PENCIL_PEN_SOLD_RE = re.compile(r"(?<![a-zA-Z])筆\s*(?:已|已經)?(?:售出|賣出|停售)")
+APPLE_PENCIL_OPTIONAL_RE = re.compile(
+    r"(?i)可(?:以)?(?:\s*(?:NT\$?|NTD|\$)?\s*[\d,]+)?\s*加購[^\n\r，。,.]{0,25}?(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|觸控筆|手寫筆|電容筆|筆)"
+    r"|(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|觸控筆|手寫筆|電容筆|筆)[^\n\r，。,.]{0,25}?(?:可\s*(?:[\d,]+\s*)?加購|可另購|可另售|另計)"
+    r"|(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|觸控筆|手寫筆|電容筆|筆)[^\n\r，。,.]{0,30}?有需要的話\s*[+＋]\s*\d+"
+)
+APPLE_PENCIL_NOISE_RE = re.compile(
+    r"(?i)筆電|筆記本|筆記型|筆記|筆誤|筆直|紙筆|這筆|一筆|幾筆"
+    r"|(?:僅|只有|只留)\s*(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|筆)(?:的)?(?:空盒|紙盒|外盒|盒子)"
+    r"|(?:替換)?筆[頭尖](?:組)?|筆套|筆槽|可放(?:觸控)?筆|放(?:觸控)?筆|裝(?:觸控)?筆|收納(?:觸控)?筆"
+    r"|(?:吸附|磁吸)\s*(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|筆)[^\n\r，。,.]{0,20}?(?:痕跡|掉漆|刮痕|印|處|地方)"
+    r"|(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|筆)\s*(?:磁吸|吸附|充電)(?:的)?(?:地方|處)[^\n\r，。,.]{0,20}?(?:痕跡|掉漆|刮痕|印)"
+    r"|不支援[^\n\r，。,.]{0,20}?(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l|筆)"
+    r"|(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l)\s*(?:lightening|lightning)?\s*轉接(?:器|頭)"
+    r"|(?:apple\s*)?(?:p[ae]nc[ei]{1,2}l)\s*(?:\d|一代|二代)?\s*(?:矽膠)?(?:保護套|筆套|保護殼)"
+)
+APPLE_PENCIL_VARIANT_PATTERNS = (
+    (
+        "Apple Pencil Pro",
+        re.compile(
+            r"(?i)(?<![a-z])(?:app(?:le|el)\s*)?(?:p[ae]nc[ei]{1,2}l|pen)\s*pro\b"
+            r"|(?<![a-z])pro\s*筆(?![電記頭尖套槽])"
+        ),
+    ),
+    (
+        "Apple Pencil (USB-C)",
+        re.compile(
+            r"(?i)(?<![a-z])(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l\s*[\(（\[【]?\s*(?:usb[\s\-]?c|usbc|type[\s\-]?c)\s*[\)）\]】]?"
+            r"|(?:usb[\s\-]?c|usbc|type[\s\-]?c)\s*(?:充電的?)?\s*(?:原廠\s*)?(?:app(?:le|el)\s*)?(?:p[ae]nc[ei]{1,2}l|筆)(?![電記頭尖套槽])"
+        ),
+    ),
+    (
+        "Apple Pencil 2",
+        re.compile(
+            r"(?i)(?<![a-z])(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l\s*[\(（\[【]?\s*(?:第?\s*[2二]\s*代|2nd(?:\s*gen(?:eration)?)?|ii(?![a-z])|2(?![.\d支個隻]))\s*[\)）\]】]?"
+            r"|(?:第?\s*[2二]\s*代)\s*(?:的)?\s*(?:app(?:le|el)\s*)?(?:p[ae]nc[ei]{1,2}l|筆)(?![電記頭尖套槽])"
+        ),
+    ),
+    (
+        "Apple Pencil 1",
+        re.compile(
+            r"(?i)(?<![a-z])(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l\s*[\(（\[【]?\s*(?:第?\s*[1一]\s*代|1st(?:\s*gen(?:eration)?)?|1(?![.\d支個隻]))\s*[\)）\]】]?"
+            r"|(?:第?\s*[1一]\s*代)\s*(?:的)?\s*(?:app(?:le|el)\s*)?(?:p[ae]nc[ei]{1,2}l|筆)(?![電記頭尖套槽])"
+        ),
+    ),
+)
+APPLE_PENCIL_GENERIC_RE = re.compile(
+    r"(?i)(?<![a-z])(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l\b"
+    r"|(?:含|附|贈|送|帶|隨附|內附|另附|多附|多送|再送|附贈|加贈)\s*(?:原廠\s*)?(?:app(?:le|el)\s*)?筆(?![電記誤直頭尖套槽盒紙])"
+    r"|[+＋&＆和及與跟、]\s*(?:原廠\s*)?筆(?![電記誤直頭尖套槽盒紙])"
+    r"|(?:平板|單機|機子本身)\s*(?:[+＋&＆和及與跟])\s*筆(?![電記誤直頭尖套槽盒紙])"
+    r"|原廠\s*(?:app(?:le|el)\s*)?筆(?![電記誤直頭尖套槽盒紙])"
+)
+
 
 def normalize_device_text(text):
     """Normalize common spacing and spelling typos for Apple devices."""
@@ -960,6 +1025,165 @@ def determine_push_status(author_pushes, item_key=None):
     return current_status
 
 
+def _normalize_pencil_text(text):
+    """Strip URLs, PTT boilerplate, and soft lowercase ASCII line-wraps for Pencil matching."""
+    if not text:
+        return ""
+    cleaned = text.split("★請再次確認")[0]
+    cleaned = re.sub(r"https?://\S+", " ", cleaned)
+    cleaned = clean_block_template(cleaned)
+    cleaned = re.sub(r"([a-z])\n([a-z])", r"\1\2", cleaned)
+    return cleaned
+
+
+def _price_excludes_apple_pencil(item_price_str, price):
+    """Return True if the extracted item price clearly corresponds to the bare iPad without Pencil."""
+    if not item_price_str:
+        return False
+    price_clean = _normalize_pencil_text(item_price_str)
+    if not price_clean:
+        return False
+
+    # Check if price explicitly sits on an "不含筆 / 不含Pencil" line
+    if price is not None:
+        for line in price_clean.splitlines():
+            if re.search(r"(?i)不含[^\n\r]*?(?:p[ae]nc[ei]{1,2}l|筆)", line):
+                line_prices = parse_price_candidates(line, min_val=100)
+                if price in line_prices:
+                    return True
+
+        # Check if a higher bundle price is explicitly offered (e.g. "iPad 4000 / 筆 1300 / 合售 5000")
+        bundle_matches = re.finditer(
+            r"(?i)(?:合售|合購|一起買?|兩件合售|兩者一起|全部一起|含(?:第?[一二12]代|pro)?筆|含\s*(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l)[^\n\r\d]{0,15}(?:NT\$?|NTD|\$)?\s*([\d,]{3,6})",
+            price_clean,
+        )
+        for bm in bundle_matches:
+            bundle_val = int(bm.group(1).replace(",", ""))
+            if bundle_val > price:
+                return True
+
+    # Check if Pencil has its own standalone price line (excluding "單買筆" / "原價" notes)
+    for line in price_clean.splitlines():
+        if re.search(r"單(?:買|售|購)筆|原價|官方定價|官網價", line):
+            continue
+        has_pencil = bool(re.search(r"(?i)(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l|(?<![一二12]代)\b筆\b|(?<!\S)筆\s*[:：=\d]", line))
+        has_ipad = bool(re.search(r"(?i)ipad|平板|合售|合購|一起|不拆", line))
+        if has_pencil and not has_ipad:
+            pencil_prices = parse_price_candidates(line, min_val=100)
+            if pencil_prices and (price is None or price not in pencil_prices):
+                return True
+        # Handle single-line split prices like "iPad mini 6 $7500 + Apple Pencil $1700"
+        if has_pencil and price is not None and not re.search(r"單(?:買|售|購)筆", line):
+            sep_m = re.search(
+                r"(?i)(?:app(?:le|el)\s*)?(?:p[ae]nc[ei]{1,2}l(?:\s*(?:pro|usb[\s\-]?c|[12]))?|(?<![含附贈送帶])[12一二]?代?筆)\s*[:：=\s]\s*(?:NT\$?|NTD|\$)?\s*([\d,]{3,5})",
+                line,
+            )
+            if sep_m:
+                sep_val = int(sep_m.group(1).replace(",", ""))
+                if 500 <= sep_val < price and sep_val < 6000:
+                    return True
+
+    return False
+
+
+def _filter_unsplit_numbered_section(section_text):
+    """When a non-multi post has numbered items in a section, keep only the iPad mini item(s)."""
+    if not section_text:
+        return ""
+    sub_items = split_items_flexibly(section_text)
+    if len(sub_items) <= 1:
+        return section_text
+    mini_vals = [v for v in sub_items.values() if re.search(r"(?i)ipad\s*mini|mini\s*[4-8]", normalize_device_text(v))]
+    return "\n".join(mini_vals) if mini_vals else ""
+
+
+def detect_ipad_mini_apple_pencil(
+    title,
+    item_model_str,
+    item_spec_str,
+    item_price_str,
+    body_text,
+    item_box_str="",
+    is_multi_item=False,
+    price=None,
+    status="販售中",
+):
+    """
+    Detect whether an iPad mini item includes a genuine Apple Pencil.
+    Returns (has_apple_pencil: bool, apple_pencil: str | None).
+    """
+    if _price_excludes_apple_pencil(item_price_str, price):
+        return False, None
+
+    if is_multi_item:
+        primary_parts = [item_model_str, item_spec_str, item_box_str, item_price_str]
+        scoped_raw = "\n".join(_normalize_pencil_text(p) for p in primary_parts if p)
+    else:
+        clean_title = SALES_TAG_RE.sub("", title or "").strip()
+        price_items = split_items_flexibly(item_price_str)
+        effective_spec = _filter_unsplit_numbered_section(item_spec_str) if len(price_items) >= 2 else item_spec_str
+        effective_box = _filter_unsplit_numbered_section(item_box_str) if len(price_items) >= 2 else item_box_str
+        primary_parts = [clean_title, item_model_str, effective_spec, effective_box, item_price_str]
+        primary_raw = "\n".join(_normalize_pencil_text(p) for p in primary_parts if p)
+        if len(price_items) >= 2:
+            scoped_raw = primary_raw
+        else:
+            body_clean = _normalize_pencil_text(body_text)
+            scoped_raw = f"{primary_raw}\n{body_clean}".strip() if body_clean else primary_raw
+
+    if not scoped_raw:
+        return False, None
+
+    # Ignore an "不含Pencil $X" clause when a higher bundle price actually matched `price`
+    effective_for_neg = scoped_raw
+    if price is not None and item_price_str:
+        has_matching_bundle_line = any(
+            re.search(r"(?i)(?<!不)含[^\n\r]*?(?:p[ae]nc[ei]l|筆)", ln)
+            and price in parse_price_candidates(ln, min_val=100)
+            for ln in _normalize_pencil_text(item_price_str).splitlines()
+        )
+        if has_matching_bundle_line:
+            effective_for_neg = "\n".join(
+                ln for ln in scoped_raw.splitlines()
+                if not re.search(r"(?i)不含[^\n\r]*?(?:p[ae]nc[ei]l|筆)", ln)
+            )
+
+    if APPLE_PENCIL_NEGATION_RE.search(effective_for_neg):
+        return False, None
+    for pm in APPLE_PENCIL_PEN_SOLD_RE.finditer(effective_for_neg):
+        prefix = effective_for_neg[max(0, pm.start() - 4):pm.start()]
+        if status == "已售出" and re.search(r"[+＋&＆和及與跟]\s*$", prefix):
+            continue
+        return False, None
+    if APPLE_PENCIL_OPTIONAL_RE.search(effective_for_neg):
+        return False, None
+    if status != "已售出" and re.search(r"(?i)(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l[^\n\r]{0,20}?(?:已|已經)?(?:售出|賣出|停售)", effective_for_neg):
+        return False, None
+    if re.search(r"(?i)(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l[^\n\r]{0,20}?\d{3,5}[^\n\r]{0,10}?(?:已?售出|已?售|已賣出)", effective_for_neg):
+        return False, None
+
+    # Strip noise (non-stylus "筆" compounds, case slots, wear notes, adapters) & third-party styluses
+    cleaned = APPLE_PENCIL_NOISE_RE.sub(" ", effective_for_neg)
+    has_third_party = bool(APPLE_PENCIL_THIRD_PARTY_RE.search(cleaned))
+    cleaned = APPLE_PENCIL_THIRD_PARTY_CLAUSE_RE.sub(" ", cleaned)
+
+    # Check if an explicit Apple Pencil mention remains after stripping third-party clauses
+    has_explicit_apple_pencil = bool(
+        re.search(r"(?i)(?:app(?:le|el)\s*)?p[ae]nc[ei]{1,2}l|\bapple\s*pen\s*pro\b|原廠[^\n\r，。,.]{0,10}筆", cleaned)
+    )
+    if has_third_party and not has_explicit_apple_pencil:
+        return False, None
+
+    for variant_label, pat in APPLE_PENCIL_VARIANT_PATTERNS:
+        if pat.search(cleaned):
+            return True, variant_label
+
+    if APPLE_PENCIL_GENERIC_RE.search(cleaned):
+        return True, None
+
+    return False, None
+
+
 def _detect_capacity(text):
     for pat, cap in CAPACITY_PATTERNS:
         if pat.search(text):
@@ -982,6 +1206,8 @@ def parse_single_phone(
     is_multi_item=False,
     push_status=None,
     warranty=None,
+    item_box_str="",
+    is_single_price_bundle=False,
 ):
     """
     Parse a single candidate listing item into a normalized device record
@@ -1152,6 +1378,21 @@ def parse_single_phone(
 
     resolved_warranty = warranty or ("-" if found_series == "iPad mini 8" else "已過保")
 
+    if device_type == "ipad_mini":
+        has_apple_pencil, apple_pencil = detect_ipad_mini_apple_pencil(
+            title=title,
+            item_model_str=item_model_str,
+            item_spec_str=item_spec_str,
+            item_price_str=item_price_str,
+            body_text=body_text,
+            item_box_str=item_box_str,
+            is_multi_item=is_multi_item and not is_single_price_bundle,
+            price=price,
+            status=status,
+        )
+    else:
+        has_apple_pencil, apple_pencil = False, None
+
     return {
         "article_id": article_id,
         "device_type": device_type,
@@ -1174,6 +1415,8 @@ def parse_single_phone(
         "quality_flags": json.dumps(quality_flags, ensure_ascii=False),
         "inline_prev_price": inline_prev_price,
         "inline_initial_price": inline_initial_price,
+        "has_apple_pencil": has_apple_pencil,
+        "apple_pencil": apple_pencil,
     }
 
 
@@ -1256,6 +1499,13 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
 
     model_block = clean_block_template(extract_block("型號", ["規格", "保固", "售價", "價格"], body_text))
     spec_block = clean_block_template(extract_block("規格", ["保固", "盒裝配件", "售價", "價格"], body_text))
+    box_acc_block = clean_block_template(
+        extract_block(
+            r"(?:盒裝配件|盒裝|配件)",
+            ["售價", "價格", "欲售價格", "交易方式/地點", "交易方式", "交易地點", "連絡方式", "商品照/補充說明"],
+            body_text,
+        )
+    )
     price_block = clean_block_template(
         extract_block(r"(?:售價|價格|欲售價格)", ["交易方式/地點", "交易方式", "交易地點", "連絡方式", "商品照/補充說明"], body_text)
     )
@@ -1272,6 +1522,7 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
 
     model_items = split_items_flexibly(model_block)
     spec_items = split_items_flexibly(spec_block)
+    box_acc_items = split_items_flexibly(box_acc_block)
     price_items = split_items_flexibly(price_block)
     p_lines = [l.strip() for l in price_block.split("\n") if l.strip()] if price_block else []
 
@@ -1283,8 +1534,32 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
 
     if is_multi_post:
         shared_spec = spec_block if (not spec_items and spec_block and len(spec_block.splitlines()) == 1) else ""
+        non_accessory_model_count = sum(
+            1 for m_val in model_items.values()
+            if classify_accessory_text(m_val) != "accessory_only"
+            and bool(re.search(r"(?<![a-zA-Z])(?:ipad|ipda|iphone|mini\s*[4-8])(?![a-zA-Z])", normalize_device_text(m_val)))
+        )
+        is_single_price_bundle = (
+            len(price_items) <= 1
+            and len(parse_price_candidates(price_block, min_val=100)) <= 1
+            and non_accessory_model_count <= 1
+        )
+        mini_model_count = sum(
+            1 for m_val in model_items.values()
+            if re.search(r"(?i)ipad\s*mini|mini\s*[4-8]", normalize_device_text(m_val))
+            and classify_accessory_text(m_val) != "accessory_only"
+        )
+        mini_box_lines = ""
+        if not box_acc_items and box_acc_block and mini_model_count == 1:
+            mini_box_lines = "\n".join(
+                ln for ln in box_acc_block.splitlines()
+                if re.search(r"(?i)ipad\s*mini", normalize_device_text(ln))
+            )
         for idx, (k, m_val) in enumerate(model_items.items()):
             s_val = spec_items.get(k, shared_spec)
+            b_val = box_acc_items.get(k, "")
+            if not b_val and mini_box_lines and re.search(r"(?i)ipad\s*mini|mini\s*[4-8]", normalize_device_text(m_val)):
+                b_val = mini_box_lines
             p_val = price_items.get(k, "")
             if not p_val and not price_items and idx < len(p_lines):
                 p_val = p_lines[idx]
@@ -1305,6 +1580,8 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
                 is_multi_item=True,
                 push_status=item_push_status,
                 warranty=warranty,
+                item_box_str=b_val if not is_single_price_bundle else box_acc_block,
+                is_single_price_bundle=is_single_price_bundle,
             )
             if parsed:
                 parsed["item_index"] = len(results) + 1
@@ -1328,6 +1605,7 @@ def parse_article_html(article_id, url, title, author, timestamp, raw_html):
         is_multi_item=False,
         push_status=item_push_status,
         warranty=warranty,
+        item_box_str=box_acc_block,
     )
     if parsed:
         parsed["item_index"] = 1
